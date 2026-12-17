@@ -1,0 +1,105 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Primitives */
+  --neutral-50: #f7f5f0;
+  --neutral-100: #eeebe4;
+  --neutral-200: #dcd7cd;
+  --neutral-500: #7d8491;
+  --neutral-600: #576071;
+  --neutral-700: #3e4656;
+  --neutral-900: #101729;
+
+  --navy-950: #091126;
+  --navy-900: #111c3a;
+  --navy-800: #1c2c57;
+
+  --crimson-700: #8a151e;
+  --crimson-600: #a61c26;
+  --crimson-500: #9e1b24;
+  --crimson-50: #fdecee;
+
+  --gold-500: #eab308;
+  --gold-400: #f5c438;
+  --gold-50: #fef5e3;
+
+  --green-800: #115e3a;
+  --green-50: #e8f7ee;
+  --amber-800: #7a4a06;
+  --amber-50: #fef5e3;
+  --red-800: #8c1821;
+  --red-50: #fdecee;
+
+  /* Semantic tokens */
+  --color-bg-canvas: var(--neutral-50);
+  --color-bg-surface: #ffffff;
+  --color-bg-subtle: var(--neutral-100);
+  --color-bg-inverse: var(--navy-950);
+  --color-bg-inverse-elevated: var(--navy-900);
+
+  --color-text-primary: var(--neutral-900);
+  --color-text-secondary: var(--neutral-700);
+  --color-text-muted: var(--neutral-600);
+  --color-text-inverse: var(--neutral-50);
+  --color-text-inverse-muted: #b5bfcf;
+
+  --color-border-subtle: var(--neutral-200);
+  --color-border-input: var(--neutral-500);
+  --color-border-inverse: var(--navy-800);
+
+  --color-accent-solid: var(--crimson-600);
+  --color-accent-hover: var(--crimson-700);
+  --color-accent-subtle: var(--crimson-50);
+  --color-accent-text: var(--crimson-500);
+
+  --color-gold-solid: var(--gold-500);
+  --color-gold-hover: var(--gold-400);
+  --color-gold-on-dark: var(--gold-400);
+  --color-gold-subtle: var(--gold-50);
+
+  --color-status-success-bg: var(--green-50);
+  --color-status-success-text: var(--green-800);
+  --color-status-warning-bg: var(--amber-50);
+  --color-status-warning-text: var(--amber-800);
+  --color-status-danger-bg: var(--red-50);
+  --color-status-danger-text: var(--red-800);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+.font-heading {
+  font-family: 'Barlow Condensed', sans-serif;
+}
+
+.hero-stage {
+  background-color: var(--color-bg-inverse);
+  background-image: linear-gradient(160deg, #091126 0%, #111c3a 100%);
+}

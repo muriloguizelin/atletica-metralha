@@ -1,0 +1,76 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: metralha-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-metralha}
+      POSTGRES_USER: ${POSTGRES_USER:-metralha}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-metralha_secret_change_me}
+    volumes:
+      - metralha_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-metralha} -d ${POSTGRES_DB:-metralha}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - metralha-net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: metralha-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-metralha}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-metralha}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-metralha_secret_change_me}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:-change-this-256-bit-secret-key-for-metralha-ufmt-production-2026}
+      APP_JWT_EXPIRATION_MS: ${APP_JWT_EXPIRATION_MS:-86400000}
+      APP_FRONTEND_URL: ${APP_FRONTEND_URL:-http://localhost:3000}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173,https://www.atleticametralha.com.br,https://atleticametralha.com.br}
+      PAGBANK_API_URL: ${PAGBANK_API_URL:-https://sandbox.api.pagseguro.com}
+      PAGBANK_TOKEN: ${PAGBANK_TOKEN:-}
+      PAGBANK_WEBHOOK_SECRET: ${PAGBANK_WEBHOOK_SECRET:-}
+      PAGBANK_WEBHOOK_URL: ${PAGBANK_WEBHOOK_URL:-}
+      PAGBANK_SANDBOX_FALLBACK: ${PAGBANK_SANDBOX_FALLBACK:-true}
+      APP_UPLOAD_DIR: /app/uploads
+    volumes:
+      - metralha_uploads:/app/uploads
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - metralha-net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: metralha-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-3000}:80"
+    networks:
+      - metralha-net
+
+volumes:
+  metralha_pgdata:
+  metralha_uploads:
+
+networks:
+  metralha-net:
+    driver: bridge
