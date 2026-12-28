@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Globe,
   ImagePlus,
+  Landmark,
   LogOut,
   Package,
   PackageCheck,
@@ -19,6 +20,7 @@ import {
   Shirt,
   Star,
   Tag,
+  Ticket,
   Trash2,
   TrendingUp,
   Trophy,
@@ -42,6 +44,8 @@ import { AdminSiteSettingsTab } from '../components/admin/AdminSiteSettingsTab';
 import { AdminCouponsTab } from '../components/admin/AdminCouponsTab';
 import { AdminAuditLogsTab } from '../components/admin/AdminAuditLogsTab';
 import { AdminSportsTab } from '../components/admin/AdminSportsTab';
+import { AdminFinanceTab } from '../components/admin/AdminFinanceTab';
+import { AdminEventsTab } from '../components/admin/AdminEventsTab';
 
 const PRESET_SIZES = [
   'PP',
@@ -57,7 +61,7 @@ const PRESET_SIZES = [
   'GG Baby Look',
 ];
 
-type AdminTab = 'orders' | 'catalog' | 'coupons' | 'sports' | 'plans' | 'users' | 'site' | 'logs';
+type AdminTab = 'finance' | 'events' | 'orders' | 'catalog' | 'coupons' | 'sports' | 'plans' | 'users' | 'site' | 'logs';
 
 interface ProductEditDraft {
   name: string;
@@ -183,6 +187,8 @@ export function AdminPage() {
   useEffect(() => {
     if (user?.role !== 'ADMIN') return;
     const tabPermMap: Record<AdminTab, BoardPermission> = {
+      finance: 'FINANCE',
+      events: 'EVENTS',
       orders: 'ORDERS',
       catalog: 'CATALOG',
       coupons: 'COUPONS',
@@ -793,6 +799,8 @@ export function AdminPage() {
       <div className="mt-8 flex flex-wrap gap-1 border-b border-slate-200">
         {(
           [
+            { id: 'finance', label: 'Financeiro & PDV', icon: Landmark, perm: 'FINANCE' },
+            { id: 'events', label: 'Eventos & Portaria QR', icon: Ticket, perm: 'EVENTS' },
             { id: 'orders', label: `Pedidos (${orders.length})`, icon: PackageCheck, perm: 'ORDERS' },
             { id: 'catalog', label: `Catálogo & Estoque (${products.length})`, icon: Package, perm: 'CATALOG' },
             { id: 'sports', label: 'Esportes & Chamada', icon: Trophy, perm: 'SPORTS' },
@@ -825,7 +833,11 @@ export function AdminPage() {
           })}
       </div>
 
-      {tab === 'logs' ? (
+      {tab === 'finance' ? (
+        <AdminFinanceTab onNotify={setMessage} />
+      ) : tab === 'events' ? (
+        <AdminEventsTab onNotify={setMessage} />
+      ) : tab === 'logs' ? (
         <AdminAuditLogsTab />
       ) : tab === 'sports' ? (
         <AdminSportsTab onNotify={setMessage} />

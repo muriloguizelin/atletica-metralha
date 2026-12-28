@@ -14,24 +14,24 @@ const BOARD_ROLE_OPTIONS: {
     value: 'PRESIDENTE',
     label: 'Presidente (Acesso Total)',
     fullAccess: true,
-    defaultPerms: ['ORDERS', 'CATALOG', 'COUPONS', 'PLANS', 'SPORTS', 'SITE', 'USERS', 'AUDIT_LOGS'],
+    defaultPerms: ['ORDERS', 'CATALOG', 'COUPONS', 'PLANS', 'SPORTS', 'FINANCE', 'EVENTS', 'SITE', 'USERS', 'AUDIT_LOGS'],
   },
   {
     value: 'VICE_PRESIDENTE',
     label: 'Vice-Presidente (Acesso Total)',
     fullAccess: true,
-    defaultPerms: ['ORDERS', 'CATALOG', 'COUPONS', 'PLANS', 'SPORTS', 'SITE', 'USERS', 'AUDIT_LOGS'],
+    defaultPerms: ['ORDERS', 'CATALOG', 'COUPONS', 'PLANS', 'SPORTS', 'FINANCE', 'EVENTS', 'SITE', 'USERS', 'AUDIT_LOGS'],
   },
   {
     value: 'SECRETARIO',
     label: 'Secretário (Acesso Total)',
     fullAccess: true,
-    defaultPerms: ['ORDERS', 'CATALOG', 'COUPONS', 'PLANS', 'SPORTS', 'SITE', 'USERS', 'AUDIT_LOGS'],
+    defaultPerms: ['ORDERS', 'CATALOG', 'COUPONS', 'PLANS', 'SPORTS', 'FINANCE', 'EVENTS', 'SITE', 'USERS', 'AUDIT_LOGS'],
   },
   {
     value: 'FINANCEIRO',
     label: 'Financeiro (setorial)',
-    defaultPerms: ['ORDERS', 'COUPONS', 'PLANS'],
+    defaultPerms: ['FINANCE', 'ORDERS', 'COUPONS', 'PLANS'],
   },
   {
     value: 'ESPORTES',
@@ -41,11 +41,13 @@ const BOARD_ROLE_OPTIONS: {
   {
     value: 'EVENTOS',
     label: 'Eventos (setorial)',
-    defaultPerms: ['CATALOG', 'COUPONS', 'ORDERS'],
+    defaultPerms: ['EVENTS', 'CATALOG', 'COUPONS', 'ORDERS'],
   },
 ];
 
 const PERMISSION_LABELS: { key: BoardPermission; label: string }[] = [
+  { key: 'FINANCE', label: 'Financeiro (Caixa, Pix & PDV)' },
+  { key: 'EVENTS', label: 'Eventos, Portaria QR & Promoters' },
   { key: 'ORDERS', label: 'Pedidos & Baixas' },
   { key: 'CATALOG', label: 'Catálogo, Estoque & Intermed' },
   { key: 'SPORTS', label: 'Esportes, Atletas & Chamada' },

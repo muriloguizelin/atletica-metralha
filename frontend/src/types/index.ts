@@ -17,12 +17,27 @@ export type BoardPermission =
   | 'COUPONS'
   | 'PLANS'
   | 'SPORTS'
+  | 'FINANCE'
+  | 'EVENTS'
   | 'SITE'
   | 'USERS'
   | 'AUDIT_LOGS';
 export type SportCategory = 'INDIVIDUAL' | 'COLLECTIVE';
 export type SportGender = 'MASCULINO' | 'FEMININO' | 'MISTO';
 export type EnrollmentStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type CashEntryType = 'INCOME' | 'EXPENSE';
+export type CostCenter =
+  | 'LOJINHA'
+  | 'EVENTOS'
+  | 'VIAGENS'
+  | 'ESPORTES'
+  | 'BATERIA'
+  | 'ASSOCIACAO'
+  | 'ADMINISTRATIVO';
+export type PaymentMethod = 'PIX' | 'CASH' | 'CARD_DEBIT' | 'CARD_CREDIT' | 'TRANSFER';
+export type InstallmentStatus = 'OPEN' | 'SUBMITTED' | 'PARTIAL' | 'PAID' | 'REJECTED';
+export type PosShiftStatus = 'OPEN' | 'CLOSED';
+export type TicketStatus = 'ACTIVE' | 'CHECKED_IN' | 'CANCELLED';
 
 export interface UserProfile {
   id: number;
@@ -267,4 +282,175 @@ export interface CartItem {
   maxStock: number;
   imageUrl: string;
   metadataJson?: string;
+}
+
+export interface CashEntry {
+  id: number;
+  entryType: CashEntryType;
+  costCenter: CostCenter;
+  paymentMethod: PaymentMethod;
+  grossCents: number;
+  feeCents: number;
+  netCents: number;
+  description: string;
+  entryDate: string;
+  referenceCode: string | null;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface CashbookSummary {
+  totalIncomeNetCents: number;
+  totalExpenseNetCents: number;
+  balanceCents: number;
+  totalFeesCents: number;
+  balanceByCostCenter: Record<string, number>;
+  entries: CashEntry[];
+}
+
+export interface InstallmentItem {
+  id: number;
+  planId: number;
+  planTitle: string;
+  userId: number;
+  userName: string;
+  userEmail: string;
+  userPhone: string | null;
+  installmentNumber: number;
+  totalInstallments: number;
+  amountCents: number;
+  paidCents: number;
+  remainingCents: number;
+  dueDate: string;
+  overdue: boolean;
+  daysOverdue: number;
+  status: InstallmentStatus;
+  receiptUrl: string | null;
+  receiptSubmittedAt: string | null;
+  reviewNotes: string | null;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
+}
+
+export interface InstallmentPlan {
+  id: number;
+  userId: number;
+  userName: string;
+  userEmail: string;
+  title: string;
+  description: string | null;
+  totalCents: number;
+  installmentsCount: number;
+  createdAt: string;
+  installments: InstallmentItem[];
+}
+
+export interface ReceivablesOverview {
+  openTotalCents: number;
+  currentCents: number;
+  overdue1To15Cents: number;
+  overdue16To30Cents: number;
+  overdue31PlusCents: number;
+  pendingReceiptReviewCount: number;
+  installments: InstallmentItem[];
+}
+
+export interface PosSale {
+  id: number;
+  shiftId: number;
+  operatorName: string;
+  buyerName: string | null;
+  paymentMethod: PaymentMethod;
+  grossCents: number;
+  feeCents: number;
+  netCents: number;
+  itemsSummary: string;
+  createdAt: string;
+}
+
+export interface PosShift {
+  id: number;
+  operatorName: string;
+  status: PosShiftStatus;
+  openingFloatCents: number;
+  expectedCashCents: number;
+  countedCashCents: number | null;
+  differenceCents: number | null;
+  salesCount: number;
+  totalSalesGrossCents: number;
+  totalFeesCents: number;
+  notes: string | null;
+  openedAt: string;
+  closedAt: string | null;
+  sales: PosSale[];
+}
+
+export interface EventBatch {
+  id: number;
+  name: string;
+  batchOrder: number;
+  priceCents: number;
+  memberPriceCents: number;
+  quantityTotal: number;
+  quantitySold: number;
+  available: number;
+  combo: boolean;
+  comboSize: number;
+  active: boolean;
+  currentForSale: boolean;
+}
+
+export interface EventItem {
+  id: number;
+  slug: string;
+  title: string;
+  description: string | null;
+  venue: string;
+  eventDate: string;
+  bannerUrl: string | null;
+  active: boolean;
+  totalSold: number;
+  checkedInCount: number;
+  batches: EventBatch[];
+}
+
+export interface EventTicket {
+  id: number;
+  eventId: number;
+  eventTitle: string;
+  eventVenue: string;
+  eventDate: string;
+  batchName: string;
+  holderName: string;
+  holderCpf: string | null;
+  holderEmail: string | null;
+  qrToken: string;
+  unitPriceCents: number;
+  status: TicketStatus;
+  promoterCode: string | null;
+  checkedInAt: string | null;
+  checkedInByName: string | null;
+  transferredAt: string | null;
+  createdAt: string;
+}
+
+export interface CheckInResult {
+  valid: boolean;
+  alreadyUsed: boolean;
+  message: string;
+  ticket: EventTicket | null;
+}
+
+export interface PromoterReport {
+  id: number;
+  name: string;
+  code: string;
+  email: string | null;
+  phone: string | null;
+  commissionPercent: number;
+  active: boolean;
+  ticketsSold: number;
+  grossRevenueCents: number;
+  commissionCents: number;
+  sharePath: string;
 }

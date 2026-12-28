@@ -1,0 +1,717 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  Copy,
+  Megaphone,
+  Plus,
+  QrCode,
+  Ticket,
+  XCircle,
+} from 'lucide-react';
+import { apiFetch, formatBRL, formatDateTime, parsePriceToCents } from '../../lib/api';
+import { CheckInResult, EventItem, EventTicket, PromoterReport } from '../../types';
+
+interface Props {
+  onNotify: (msg: string) => void;
+}
+
+type EventsSubTab = 'events' | 'checkin' | 'promoters';
+
+export function AdminEventsTab({ onNotify }: Props) {
+  const [subTab, setSubTab] = useState<EventsSubTab>('events');
+  const [events, setEvents] = useState<EventItem[]>([]);
+  const [promoters, setPromoters] = useState<PromoterReport[]>([]);
+  const [selectedEventId, setSelectedEventId] = useState<number | null>(null);
+  const [eventTickets, setEventTickets] = useState<EventTicket[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Novo evento
+  const [showNewEvent, setShowNewEvent] = useState(false);
+  const [evTitle, setEvTitle] = useState('');
+  const [evVenue, setEvVenue] = useState('');
+  const [evDate, setEvDate] = useState('');
+  const [evDesc, setEvDesc] = useState('');
+
+  // Novo lote
+  const [batchName, setBatchName] = useState('');
+  const [batchOrder, setBatchOrder] = useState('1');
+  const [batchPrice, setBatchPrice] = useState('60.00');
+  const [batchMemberPrice, setBatchMemberPrice] = useState('45.00');
+  const [batchQty, setBatchQty] = useState('100');
+  const [batchCombo, setBatchCombo] = useState(false);
+  const [batchComboSize, setBatchComboSize] = useState('4');
+
+  // Portaria QR
+  const [qrInput, setQrInput] = useState('');
+  const [checkingIn, setCheckingIn] = useState(false);
+  const [lastCheckIn, setLastCheckIn] = useState<CheckInResult | null>(null);
+
+  // Novo Promoter
+  const [promoName, setPromoName] = useState('');
+  const [promoCode, setPromoCode] = useState('');
+  const [promoPhone, setPromoPhone] = useState('');
+  const [promoCommission, setPromoCommission] = useState('10');
+
+  const loadAll = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    try {
+      const [ev, pr] = await Promise.all([
+        apiFetch<EventItem[]>('/api/admin/events'),
+        apiFetch<PromoterReport[]>('/api/admin/events/promoters'),
+      ]);
+      setEvents(ev);
+      setPromoters(pr);
+      if (ev.length > 0) {
+        setSelectedEventId((prev) => (prev === null ? ev[0].id : prev));
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao carregar eventos.');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, [onNotify]);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  useEffect(() => {
+    if (selectedEventId !== null) {
+      apiFetch<EventTicket[]>(`/api/admin/events/${selectedEventId}/tickets`)
+        .then(setEventTickets)
+        .catch(() => {});
+    }
+  }, [selectedEventId]);
+
+  const selectedEvent = events.find((e) => e.id === selectedEventId) || null;
+
+  const handleCreateEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const created = await apiFetch<EventItem>('/api/admin/events', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: evTitle,
+          venue: evVenue,
+          eventDate: new Date(evDate).toISOString(),
+          description: evDesc,
+          active: true,
+        }),
+      });
+      setShowNewEvent(false);
+      setEvTitle('');
+      setEvVenue('');
+      setEvDesc('');
+      setSelectedEventId(created.id);
+      onNotify(`Evento "${created.title}" criado! Agora adicione os lotes de ingressos.`);
+      await loadAll(true);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao criar evento.');
+    }
+  };
+
+  const handleAddBatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedEvent) return;
+    try {
+      await apiFetch<EventItem>(`/api/admin/events/${selectedEvent.id}/batches`, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: batchName,
+          batchOrder: Number(batchOrder),
+          priceCents: parsePriceToCents(batchPrice),
+          memberPriceCents: parsePriceToCents(batchMemberPrice),
+          quantityTotal: Number(batchQty),
+          combo: batchCombo,
+          comboSize: batchCombo ? Number(batchComboSize) : 1,
+        }),
+      });
+      setBatchName('');
+      onNotify('Lote adicionado ao evento!');
+      await loadAll(true);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao adicionar lote.');
+    }
+  };
+
+  const handleCheckIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!qrInput.trim()) return;
+    setCheckingIn(true);
+    try {
+      const res = await apiFetch<CheckInResult>('/api/admin/events/checkin', {
+        method: 'POST',
+        body: JSON.stringify({ qrToken: qrInput.trim() }),
+      });
+      setLastCheckIn(res);
+      setQrInput('');
+      onNotify(res.message);
+      if (selectedEventId !== null) {
+        apiFetch<EventTicket[]>(`/api/admin/events/${selectedEventId}/tickets`)
+          .then(setEventTickets)
+          .catch(() => {});
+      }
+      await loadAll(true);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao validar QR Code.');
+    } finally {
+      setCheckingIn(false);
+    }
+  };
+
+  const handleCreatePromoter = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await apiFetch<PromoterReport>('/api/admin/events/promoters', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: promoName,
+          code: promoCode.toUpperCase(),
+          phone: promoPhone,
+          commissionPercent: Number(promoCommission),
+        }),
+      });
+      setPromoName('');
+      setPromoCode('');
+      setPromoPhone('');
+      onNotify('Promoter cadastrado com sucesso!');
+      await loadAll(true);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao cadastrar promoter.');
+    }
+  };
+
+  const handleTogglePromoter = async (id: number) => {
+    try {
+      await apiFetch(`/api/admin/events/promoters/${id}/toggle`, { method: 'PATCH' });
+      onNotify('Status do promoter atualizado.');
+      await loadAll(true);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao alterar promoter.');
+    }
+  };
+
+  const copyPromoLink = (sharePath: string) => {
+    const full = `${window.location.origin}${sharePath}`;
+    navigator.clipboard.writeText(full);
+    onNotify(`Link copiado: ${full}`);
+  };
+
+  if (loading && events.length === 0) {
+    return <div className="mt-6 h-40 motion-safe:animate-pulse rounded-2xl bg-subtle" />;
+  }
+
+  return (
+    <div className="mt-6 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <Ticket className="h-5 w-5 text-emerald-600" />
+            <h2 className="font-heading text-2xl font-extrabold uppercase text-ink-primary">
+              Eventos, Portaria QR e Promoters
+            </h2>
+          </div>
+          <p className="text-xs text-ink-muted">
+            Virada automática de lotes, combos, leitura de QR Code bloqueando duplicidade e comissão de promoters.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowNewEvent((v) => !v)}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold uppercase text-white shadow hover:bg-emerald-700"
+        >
+          <Plus className="h-4 w-4" />
+          Novo Evento
+        </button>
+      </div>
+
+      {showNewEvent && (
+        <form
+          onSubmit={handleCreateEvent}
+          className="grid gap-3 rounded-2xl border border-emerald-300 bg-surface p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-3"
+        >
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-ink-secondary">Título</label>
+            <input
+              required
+              placeholder="Ex.: Calourada Medicina UFMT"
+              value={evTitle}
+              onChange={(e) => setEvTitle(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-ink-secondary">Local</label>
+            <input
+              required
+              placeholder="Ex.: Espaço Cuiabá"
+              value={evVenue}
+              onChange={(e) => setEvVenue(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold uppercase text-ink-secondary">Data e Hora</label>
+            <input
+              type="datetime-local"
+              required
+              value={evDate}
+              onChange={(e) => setEvDate(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+            />
+          </div>
+          <div className="sm:col-span-2 lg:col-span-3">
+            <label className="block text-[11px] font-bold uppercase text-ink-secondary">Descrição</label>
+            <input
+              placeholder="Open bar, atrações, regras..."
+              value={evDesc}
+              onChange={(e) => setEvDesc(e.target.value)}
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+            />
+          </div>
+          <div className="flex justify-end gap-2 sm:col-span-2 lg:col-span-3">
+            <button
+              type="button"
+              onClick={() => setShowNewEvent(false)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold uppercase text-slate-600"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="rounded-lg bg-emerald-600 px-5 py-2 text-xs font-bold uppercase text-white hover:bg-emerald-700"
+            >
+              Salvar Evento
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Sub-abas */}
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        {(
+          [
+            { id: 'events', label: `Eventos & Lotes (${events.length})`, icon: Ticket },
+            { id: 'checkin', label: 'Portaria QR Code', icon: QrCode },
+            { id: 'promoters', label: `Promoters (${promoters.length})`, icon: Megaphone },
+          ] as const
+        ).map((item) => {
+          const active = subTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setSubTab(item.id)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-4 py-2 text-xs font-bold uppercase transition ${
+                active
+                  ? 'border-emerald-600 bg-emerald-600 text-white'
+                  : 'border-slate-300 bg-white text-slate-600 hover:border-emerald-600'
+              }`}
+            >
+              {active ? '✓ ' : ''}
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 1. EVENTOS & LOTES */}
+      {subTab === 'events' && (
+        <div className="space-y-5">
+          <div className="flex flex-wrap gap-2">
+            {events.map((ev) => {
+              const active = ev.id === selectedEventId;
+              return (
+                <button
+                  key={ev.id}
+                  type="button"
+                  onClick={() => setSelectedEventId(ev.id)}
+                  className={`rounded-lg border px-3.5 py-2 text-xs font-bold transition ${
+                    active
+                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                      : 'border-slate-300 bg-white text-slate-600'
+                  }`}
+                >
+                  {active ? '✓ ' : ''}
+                  {ev.title} ({ev.totalSold} vendidos • {ev.checkedInCount} check-ins)
+                </button>
+              );
+            })}
+          </div>
+
+          {selectedEvent && (
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-slate-200 bg-surface p-5 shadow-sm">
+                <h3 className="font-heading text-xl font-extrabold uppercase text-ink-primary">
+                  {selectedEvent.title}
+                </h3>
+                <p className="text-xs text-ink-secondary">
+                  {selectedEvent.venue} • {formatDateTime(selectedEvent.eventDate)}
+                </p>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {selectedEvent.batches.map((b) => (
+                    <div
+                      key={b.id}
+                      className={`rounded-xl border p-4 ${
+                        b.currentForSale ? 'border-emerald-500 bg-emerald-50/40' : 'border-slate-200 bg-canvas'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-ink-primary">{b.name}</span>
+                        {b.currentForSale ? (
+                          <span className="rounded bg-status-success-bg px-2 py-0.5 text-[10px] font-bold uppercase text-status-success-text">
+                            À venda
+                          </span>
+                        ) : b.available === 0 ? (
+                          <span className="rounded bg-status-danger-bg px-2 py-0.5 text-[10px] font-bold uppercase text-status-danger-text">
+                            Esgotado
+                          </span>
+                        ) : (
+                          <span className="rounded bg-subtle px-2 py-0.5 text-[10px] font-bold uppercase text-ink-secondary">
+                            Aguardando virada
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-2 text-xs text-ink-secondary">
+                        Geral: <strong>{formatBRL(b.priceCents)}</strong> • Sócio:{' '}
+                        <strong>{formatBRL(b.memberPriceCents)}</strong>
+                      </p>
+                      <p className="mt-1 text-xs text-ink-muted">
+                        Vendidos: {b.quantitySold}/{b.quantityTotal}
+                        {b.combo ? ` • Combo (${b.comboSize} ingressos)` : ` • Ordem #${b.batchOrder}`}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Adicionar novo lote */}
+                <form
+                  onSubmit={handleAddBatch}
+                  className="mt-5 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-6"
+                >
+                  <div className="lg:col-span-2">
+                    <label className="block text-[11px] font-bold uppercase text-ink-secondary">
+                      Nome do Lote / Combo
+                    </label>
+                    <input
+                      required
+                      placeholder="Ex.: 3º Lote / Combo 5 Amigos"
+                      value={batchName}
+                      onChange={(e) => setBatchName(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-ink-secondary">Ordem</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={batchOrder}
+                      onChange={(e) => setBatchOrder(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-ink-secondary">
+                      Geral (R$)
+                    </label>
+                    <input
+                      value={batchPrice}
+                      onChange={(e) => setBatchPrice(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-ink-secondary">
+                      Sócio (R$)
+                    </label>
+                    <input
+                      value={batchMemberPrice}
+                      onChange={(e) => setBatchMemberPrice(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-ink-secondary">Qtd</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={batchQty}
+                      onChange={(e) => setBatchQty(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div className="flex items-center gap-3 sm:col-span-2 lg:col-span-3">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-ink-primary">
+                      <input
+                        type="checkbox"
+                        checked={batchCombo}
+                        onChange={(e) => setBatchCombo(e.target.checked)}
+                      />
+                      É Combo?
+                    </label>
+                    {batchCombo && (
+                      <input
+                        type="number"
+                        min={2}
+                        max={20}
+                        value={batchComboSize}
+                        onChange={(e) => setBatchComboSize(e.target.value)}
+                        className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                        placeholder="Qtd ingr."
+                      />
+                    )}
+                  </div>
+                  <div className="flex justify-end sm:col-span-2 lg:col-span-3">
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold uppercase text-white hover:bg-emerald-700"
+                    >
+                      + Adicionar Lote
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 2. PORTARIA QR CODE */}
+      {subTab === 'checkin' && (
+        <div className="space-y-5">
+          <div className="rounded-2xl border border-slate-200 bg-surface p-6 shadow-sm">
+            <h3 className="font-heading text-xl font-extrabold uppercase text-ink-primary">
+              Leitura Rápida de Portaria (QR Code)
+            </h3>
+            <p className="text-xs text-ink-muted">
+              Aponte o leitor ou cole/digite o código QR do ingresso (ex.: <span className="font-mono">MTR-...</span>). Ingressos já usados são bloqueados automaticamente.
+            </p>
+
+            <form onSubmit={handleCheckIn} className="mt-4 flex flex-wrap gap-2">
+              <input
+                autoFocus
+                placeholder="MTR-XXXXXXXXXXXXXXXX"
+                value={qrInput}
+                onChange={(e) => setQrInput(e.target.value)}
+                className="min-w-[260px] flex-1 rounded-xl border border-line-input bg-white px-4 py-3 font-mono text-sm uppercase text-ink-primary focus:border-ink-primary focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={checkingIn}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 text-xs font-bold uppercase text-white hover:bg-emerald-700 disabled:opacity-60"
+              >
+                <QrCode className="h-4 w-4" />
+                {checkingIn ? 'Validando...' : 'Validar Entrada'}
+              </button>
+            </form>
+
+            {lastCheckIn && (
+              <div
+                className={`mt-5 flex items-start gap-3 rounded-2xl border p-5 ${
+                  lastCheckIn.valid
+                    ? 'border-emerald-400 bg-status-success-bg text-status-success-text'
+                    : 'border-status-danger-text/40 bg-status-danger-bg text-status-danger-text'
+                }`}
+              >
+                {lastCheckIn.valid ? (
+                  <CheckCircle2 className="h-7 w-7 shrink-0" />
+                ) : (
+                  <XCircle className="h-7 w-7 shrink-0" />
+                )}
+                <div>
+                  <p className="text-base font-extrabold">{lastCheckIn.message}</p>
+                  {lastCheckIn.ticket && (
+                    <p className="mt-1 text-xs">
+                      Titular: <strong>{lastCheckIn.ticket.holderName}</strong> •{' '}
+                      {lastCheckIn.ticket.eventTitle} ({lastCheckIn.ticket.batchName})
+                      {lastCheckIn.ticket.checkedInAt &&
+                        ` • Check-in em ${formatDateTime(lastCheckIn.ticket.checkedInAt)}`}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Lista de ingressos emitidos */}
+          {selectedEvent && (
+            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-surface shadow-sm">
+              <table className="min-w-full divide-y divide-slate-200 text-xs">
+                <thead className="bg-canvas text-left font-bold uppercase text-ink-muted">
+                  <tr>
+                    <th className="px-4 py-3">Titular</th>
+                    <th className="px-4 py-3">Lote</th>
+                    <th className="px-4 py-3">Código QR</th>
+                    <th className="px-4 py-3">Promoter</th>
+                    <th className="px-4 py-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {eventTickets.map((t) => (
+                    <tr key={t.id}>
+                      <td className="px-4 py-3 font-bold text-ink-primary">
+                        {t.holderName}
+                        <span className="block text-[11px] font-normal text-ink-muted">
+                          {t.holderCpf || t.holderEmail || ''}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-ink-secondary">{t.batchName}</td>
+                      <td className="px-4 py-3 font-mono text-ink-primary">{t.qrToken}</td>
+                      <td className="px-4 py-3 font-mono text-ink-secondary">
+                        {t.promoterCode || '—'}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`rounded px-2 py-0.5 font-bold ${
+                            t.status === 'CHECKED_IN'
+                              ? 'bg-status-success-bg text-status-success-text'
+                              : t.status === 'ACTIVE'
+                                ? 'bg-subtle text-ink-primary'
+                                : 'bg-status-danger-bg text-status-danger-text'
+                          }`}
+                        >
+                          {t.status === 'CHECKED_IN'
+                            ? `Check-in (${formatDateTime(t.checkedInAt)})`
+                            : t.status === 'ACTIVE'
+                              ? 'Ativo'
+                              : 'Cancelado'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                  {eventTickets.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-8 text-center text-ink-muted">
+                        Nenhum ingresso emitido para este evento ainda.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 3. PROMOTERS */}
+      {subTab === 'promoters' && (
+        <div className="space-y-5">
+          <form
+            onSubmit={handleCreatePromoter}
+            className="grid gap-3 rounded-2xl border border-slate-200 bg-surface p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-5"
+          >
+            <div>
+              <label className="block text-[11px] font-bold uppercase text-ink-secondary">Nome</label>
+              <input
+                required
+                placeholder="Ex.: Turma 72 / João"
+                value={promoName}
+                onChange={(e) => setPromoName(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase text-ink-secondary">Código</label>
+              <input
+                required
+                placeholder="EX: TURMA72"
+                value={promoCode}
+                onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-xs uppercase"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase text-ink-secondary">WhatsApp</label>
+              <input
+                placeholder="(65) 99999-9999"
+                value={promoPhone}
+                onChange={(e) => setPromoPhone(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase text-ink-secondary">
+                Comissão (%)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={50}
+                value={promoCommission}
+                onChange={(e) => setPromoCommission(e.target.value)}
+                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              />
+            </div>
+            <div className="flex items-end">
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold uppercase text-white hover:bg-emerald-700"
+              >
+                + Cadastrar Promoter
+              </button>
+            </div>
+          </form>
+
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-surface shadow-sm">
+            <table className="min-w-full divide-y divide-slate-200 text-xs">
+              <thead className="bg-canvas text-left font-bold uppercase text-ink-muted">
+                <tr>
+                  <th className="px-4 py-3">Promoter</th>
+                  <th className="px-4 py-3">Código / Link</th>
+                  <th className="px-4 py-3 text-right">Ingressos</th>
+                  <th className="px-4 py-3 text-right">Vendas Brutas</th>
+                  <th className="px-4 py-3 text-right">Comissão</th>
+                  <th className="px-4 py-3 text-right">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {promoters.map((p) => (
+                  <tr key={p.id}>
+                    <td className="px-4 py-3 font-bold text-ink-primary">
+                      {p.name}
+                      <span className="block text-[11px] font-normal text-ink-muted">{p.phone || ''}</span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="font-mono font-bold text-accent-text">{p.code}</span>
+                      <button
+                        type="button"
+                        onClick={() => copyPromoLink(p.sharePath)}
+                        className="ml-2 inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-semibold text-ink-secondary hover:bg-subtle"
+                      >
+                        <Copy className="h-3 w-3" />
+                        Copiar link
+                      </button>
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold tabular-nums">{p.ticketsSold}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">
+                      {formatBRL(p.grossRevenueCents)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold tabular-nums text-emerald-700">
+                      {formatBRL(p.commissionCents)} ({p.commissionPercent}%)
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePromoter(p.id)}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
+                          p.active
+                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                            : 'border-slate-300 bg-white text-slate-600'
+                        }`}
+                      >
+                        {p.active ? '✓ Ativo' : 'Inativo'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

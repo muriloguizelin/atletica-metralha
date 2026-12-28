@@ -6,6 +6,8 @@ public enum BoardPermission {
     COUPONS,
     PLANS,
     SPORTS,
+    FINANCE,
+    EVENTS,
     SITE,
     USERS,
     AUDIT_LOGS

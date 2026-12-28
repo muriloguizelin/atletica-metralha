@@ -9,6 +9,8 @@ public enum BoardRole {
             BoardPermission.COUPONS,
             BoardPermission.PLANS,
             BoardPermission.SPORTS,
+            BoardPermission.FINANCE,
+            BoardPermission.EVENTS,
             BoardPermission.SITE,
             BoardPermission.USERS,
             BoardPermission.AUDIT_LOGS
@@ -19,6 +21,8 @@ public enum BoardRole {
             BoardPermission.COUPONS,
             BoardPermission.PLANS,
             BoardPermission.SPORTS,
+            BoardPermission.FINANCE,
+            BoardPermission.EVENTS,
             BoardPermission.SITE,
             BoardPermission.USERS,
             BoardPermission.AUDIT_LOGS
@@ -29,11 +33,14 @@ public enum BoardRole {
             BoardPermission.COUPONS,
             BoardPermission.PLANS,
             BoardPermission.SPORTS,
+            BoardPermission.FINANCE,
+            BoardPermission.EVENTS,
             BoardPermission.SITE,
             BoardPermission.USERS,
             BoardPermission.AUDIT_LOGS
     )),
     FINANCEIRO("Financeiro", false, List.of(
+            BoardPermission.FINANCE,
             BoardPermission.ORDERS,
             BoardPermission.COUPONS,
             BoardPermission.PLANS
@@ -43,6 +50,7 @@ public enum BoardRole {
             BoardPermission.CATALOG
     )),
     EVENTOS("Eventos", false, List.of(
+            BoardPermission.EVENTS,
             BoardPermission.CATALOG,
             BoardPermission.COUPONS,
             BoardPermission.ORDERS

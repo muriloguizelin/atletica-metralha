@@ -67,6 +67,9 @@ export function Navbar() {
           <NavLink to="/intermed" className={navLinkClass}>
             Intermed 2026
           </NavLink>
+          <NavLink to="/eventos" className={navLinkClass}>
+            Eventos
+          </NavLink>
           <NavLink to="/esportes" className={navLinkClass}>
             Esportes
           </NavLink>
@@ -74,9 +77,14 @@ export function Navbar() {
             Seja Sócio
           </NavLink>
           {user && (
-            <NavLink to="/pedidos" className={navLinkClass}>
-              Meus Pedidos
-            </NavLink>
+            <>
+              <NavLink to="/pedidos" className={navLinkClass}>
+                Pedidos
+              </NavLink>
+              <NavLink to="/parcelas" className={navLinkClass}>
+                Parcelas Pix
+              </NavLink>
+            </>
           )}
           {user?.role === 'ADMIN' && (
             <NavLink to="/diretoria" className={navLinkClass}>
@@ -164,6 +172,9 @@ export function Navbar() {
             <NavLink to="/intermed" onClick={() => setMobileOpen(false)} className={navLinkClass}>
               Intermed 2026
             </NavLink>
+            <NavLink to="/eventos" onClick={() => setMobileOpen(false)} className={navLinkClass}>
+              Eventos & Ingressos
+            </NavLink>
             <NavLink to="/esportes" onClick={() => setMobileOpen(false)} className={navLinkClass}>
               Esportes
             </NavLink>
@@ -171,9 +182,14 @@ export function Navbar() {
               Seja Sócio
             </NavLink>
             {user && (
-              <NavLink to="/pedidos" onClick={() => setMobileOpen(false)} className={navLinkClass}>
-                Meus Pedidos
-              </NavLink>
+              <>
+                <NavLink to="/pedidos" onClick={() => setMobileOpen(false)} className={navLinkClass}>
+                  Meus Pedidos
+                </NavLink>
+                <NavLink to="/parcelas" onClick={() => setMobileOpen(false)} className={navLinkClass}>
+                  Minhas Parcelas Pix
+                </NavLink>
+              </>
             )}
             {user?.role === 'ADMIN' && (
               <NavLink to="/diretoria" onClick={() => setMobileOpen(false)} className={navLinkClass}>
