@@ -467,23 +467,28 @@ export function AdminSportsTab({ onNotify }: Props) {
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-right">
                           <div className="inline-flex gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateAthleteStatus(a.id, 'APPROVED')}
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-700"
-                              title="Aprovar atleta"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                              Aprovar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleUpdateAthleteStatus(a.id, 'REJECTED')}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-bold text-accent-text hover:bg-status-danger-bg"
-                              title="Recusar / pedir reenvio"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
+                            {a.status !== 'APPROVED' && (
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateAthleteStatus(a.id, 'APPROVED')}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-700"
+                                title="Aprovar atleta"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                Aprovar
+                              </button>
+                            )}
+                            {a.status !== 'REJECTED' && (
+                              <button
+                                type="button"
+                                onClick={() => handleUpdateAthleteStatus(a.id, 'REJECTED')}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-accent-text hover:bg-status-danger-bg"
+                                title="Recusar / pedir reenvio"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                                {a.status === 'APPROVED' ? 'Revogar' : 'Recusar'}
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
