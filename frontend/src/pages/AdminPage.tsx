@@ -24,6 +24,7 @@ import {
   Trophy,
   Upload,
   Users,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import {
@@ -72,11 +73,12 @@ interface ProductEditDraft {
 export function AdminPage() {
   const { user, loading: authLoading, logout } = useAuth();
   const navigate = useNavigate();
-  const perms = user?.boardPermissions || [];
   const hasPerm = useCallback(
-    (p: BoardPermission) =>
-      user?.role === 'ADMIN' && (perms.length === 0 || perms.includes(p)),
-    [user, perms]
+    (p: BoardPermission) => {
+      const perms = user?.boardPermissions || [];
+      return user?.role === 'ADMIN' && (perms.length === 0 || perms.includes(p));
+    },
+    [user]
   );
 
   const [tab, setTab] = useState<AdminTab>('orders');
@@ -85,6 +87,12 @@ export function AdminPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(() => setMessage(null), 4500);
+    return () => clearTimeout(timer);
+  }, [message]);
 
   // Stock edit drafts keyed by variantId
   const [drafts, setDrafts] = useState<
@@ -153,8 +161,8 @@ export function AdminPage() {
     setDrafts(map);
   };
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
+  const loadAll = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const sum = await apiFetch<DashboardSummary>('/api/admin/summary');
       setSummary(sum);
@@ -168,7 +176,7 @@ export function AdminPage() {
         syncDraftsFromProducts(prod);
       }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [hasPerm]);
 
@@ -597,7 +605,7 @@ export function AdminPage() {
       setColorVariants([]);
       setMatrixStock({});
       setMessage(`Produto "${created.name}" criado com ${created.variants.length} variação(ões)!`);
-      await loadAll();
+      await loadAll(true);
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Erro ao criar produto.');
     }
@@ -760,8 +768,24 @@ export function AdminPage() {
       )}
 
       {message && (
-        <div className="mt-6 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">
-          {message}
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-5 right-5 z-50 flex max-w-md items-center gap-3 rounded-xl border px-4 py-3 text-sm font-semibold shadow-elevated ${
+            /^(erro|não foi possível|falha)/i.test(message)
+              ? 'border-status-danger-text/30 bg-status-danger-bg text-status-danger-text'
+              : 'border-emerald-600 bg-emerald-600 text-white'
+          }`}
+        >
+          <span className="flex-1">{message}</span>
+          <button
+            type="button"
+            onClick={() => setMessage(null)}
+            aria-label="Fechar aviso"
+            className="rounded-md p-0.5 opacity-80 transition hover:opacity-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 

@@ -51,19 +51,22 @@ export function AdminSportsTab({ onNotify }: Props) {
   const [attendanceDrafts, setAttendanceDrafts] = useState<Record<number, Record<number, boolean>>>(
     {}
   );
+  const [savingSessionId, setSavingSessionId] = useState<number | null>(null);
+  const [savedSessionId, setSavedSessionId] = useState<number | null>(null);
+  const [creatingTraining, setCreatingTraining] = useState(false);
 
   const loadSports = useCallback(async () => {
     setLoading(true);
     try {
       const list = await apiFetch<Sport[]>('/api/admin/sports');
       setSports(list);
-      if (list.length > 0 && selectedSportId === null) {
-        setSelectedSportId(list[0].id);
+      if (list.length > 0) {
+        setSelectedSportId((prev) => (prev === null ? list[0].id : prev));
       }
     } finally {
       setLoading(false);
     }
-  }, [selectedSportId]);
+  }, []);
 
   const loadSportDetails = useCallback(async (sportId: number) => {
     const [ath, tr] = await Promise.all([
@@ -174,8 +177,9 @@ export function AdminSportsTab({ onNotify }: Props) {
   const handleCreateTraining = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedSport) return;
+    setCreatingTraining(true);
     try {
-      await apiFetch<TrainingSession>(`/api/admin/sports/${selectedSport.id}/trainings`, {
+      const created = await apiFetch<TrainingSession>(`/api/admin/sports/${selectedSport.id}/trainings`, {
         method: 'POST',
         body: JSON.stringify({
           sessionDate: trainingDate,
@@ -184,14 +188,23 @@ export function AdminSportsTab({ onNotify }: Props) {
         }),
       });
       setTrainingTitle('');
-      onNotify('Treino criado! Marque os atletas presentes abaixo e salve a chamada.');
-      await loadSportDetails(selectedSport.id);
+      setTrainings((prev) => [created, ...prev]);
+      setAttendanceDrafts((prev) => ({
+        ...prev,
+        [created.id]: Object.fromEntries(
+          created.attendances.map((item) => [item.enrollmentId, item.present])
+        ),
+      }));
+      onNotify(`Chamada "${created.title}" aberta! Marque os presentes e clique em Salvar Chamada.`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao criar treino.');
+    } finally {
+      setCreatingTraining(false);
     }
   };
 
   const togglePresence = (sessionId: number, enrollmentId: number) => {
+    if (savedSessionId === sessionId) setSavedSessionId(null);
     setAttendanceDrafts((prev) => ({
       ...prev,
       [sessionId]: {
@@ -201,6 +214,12 @@ export function AdminSportsTab({ onNotify }: Props) {
     }));
   };
 
+  const hasUnsavedChanges = (session: TrainingSession): boolean => {
+    const draft = attendanceDrafts[session.id];
+    if (!draft) return false;
+    return session.attendances.some((item) => Boolean(draft[item.enrollmentId]) !== item.present);
+  };
+
   const handleSaveAttendance = async (sessionId: number) => {
     if (!selectedSport) return;
     const map = attendanceDrafts[sessionId] || {};
@@ -208,15 +227,36 @@ export function AdminSportsTab({ onNotify }: Props) {
       enrollmentId: Number(enrollmentId),
       present,
     }));
+    setSavingSessionId(sessionId);
     try {
-      await apiFetch<TrainingSession>(`/api/admin/sports/trainings/${sessionId}/attendance`, {
-        method: 'PUT',
-        body: JSON.stringify({ attendances }),
-      });
-      onNotify('Chamada salva e frequência dos atletas recalculada!');
-      await loadSportDetails(selectedSport.id);
+      const updated = await apiFetch<TrainingSession>(
+        `/api/admin/sports/trainings/${sessionId}/attendance`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ attendances }),
+        }
+      );
+      setTrainings((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      setAttendanceDrafts((prev) => ({
+        ...prev,
+        [updated.id]: Object.fromEntries(
+          updated.attendances.map((item) => [item.enrollmentId, item.present])
+        ),
+      }));
+      // Atualiza apenas a lista de atletas para recalcular % de frequência sem perder rascunhos de outros treinos
+      const refreshedAthletes = await apiFetch<AthleteEnrollment[]>(
+        `/api/admin/sports/${selectedSport.id}/athletes`
+      );
+      setAthletes(refreshedAthletes);
+      setSavedSessionId(sessionId);
+      setTimeout(() => {
+        setSavedSessionId((curr) => (curr === sessionId ? null : curr));
+      }, 3000);
+      onNotify(`Chamada "${updated.title}" salva com sucesso!`);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao salvar chamada.');
+    } finally {
+      setSavingSessionId(null);
     }
   };
 
@@ -537,10 +577,11 @@ export function AdminSportsTab({ onNotify }: Props) {
                 </div>
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold uppercase text-white hover:bg-emerald-700"
+                  disabled={creatingTraining}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold uppercase text-white hover:bg-emerald-700 disabled:opacity-60"
                 >
                   <CalendarPlus className="h-4 w-4" />
-                  Abrir Chamada
+                  {creatingTraining ? 'Criando...' : 'Abrir Chamada'}
                 </button>
               </form>
 
@@ -548,16 +589,33 @@ export function AdminSportsTab({ onNotify }: Props) {
               {trainings.map((session) => {
                 const draft = attendanceDrafts[session.id] || {};
                 const presentCount = Object.values(draft).filter(Boolean).length;
+                const dirty = hasUnsavedChanges(session);
+                const isSaving = savingSessionId === session.id;
+                const isSaved = savedSessionId === session.id;
                 return (
                   <div
                     key={session.id}
-                    className="rounded-2xl border border-slate-200 bg-surface p-5 shadow-sm"
+                    className={`rounded-2xl border bg-surface p-5 shadow-sm transition ${
+                      dirty ? 'border-amber-400' : 'border-slate-200'
+                    }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
                       <div>
-                        <span className="font-mono text-xs font-bold text-accent-text">
-                          {session.sessionDate}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-accent-text">
+                            {session.sessionDate}
+                          </span>
+                          {dirty && (
+                            <span className="rounded-md bg-status-warning-bg px-2 py-0.5 text-[11px] font-bold text-status-warning-text">
+                              Alterações não salvas
+                            </span>
+                          )}
+                          {isSaved && !dirty && (
+                            <span className="rounded-md bg-status-success-bg px-2 py-0.5 text-[11px] font-bold text-status-success-text">
+                              ✓ Chamada salva
+                            </span>
+                          )}
+                        </div>
                         <h3 className="text-base font-bold text-ink-primary">{session.title}</h3>
                         <p className="text-[11px] text-ink-muted">
                           Registrado por {session.createdByName} • {presentCount} presente(s)
@@ -565,11 +623,25 @@ export function AdminSportsTab({ onNotify }: Props) {
                       </div>
                       <button
                         type="button"
+                        disabled={isSaving}
                         onClick={() => handleSaveAttendance(session.id)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold uppercase text-white hover:bg-emerald-700"
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-bold uppercase text-white transition disabled:opacity-60 ${
+                          isSaved && !dirty
+                            ? 'bg-emerald-700'
+                            : 'bg-emerald-600 hover:bg-emerald-700'
+                        }`}
                       >
-                        <Save className="h-3.5 w-3.5" />
-                        Salvar Chamada
+                        {isSaved && !dirty ? (
+                          <>
+                            <Check className="h-3.5 w-3.5" />
+                            Salvo!
+                          </>
+                        ) : (
+                          <>
+                            <Save className="h-3.5 w-3.5" />
+                            {isSaving ? 'Salvando...' : 'Salvar Chamada'}
+                          </>
+                        )}
                       </button>
                     </div>
 
