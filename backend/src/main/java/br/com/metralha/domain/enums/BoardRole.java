@@ -8,6 +8,7 @@ public enum BoardRole {
             BoardPermission.CATALOG,
             BoardPermission.COUPONS,
             BoardPermission.PLANS,
+            BoardPermission.SPORTS,
             BoardPermission.SITE,
             BoardPermission.USERS,
             BoardPermission.AUDIT_LOGS
@@ -17,6 +18,7 @@ public enum BoardRole {
             BoardPermission.CATALOG,
             BoardPermission.COUPONS,
             BoardPermission.PLANS,
+            BoardPermission.SPORTS,
             BoardPermission.SITE,
             BoardPermission.USERS,
             BoardPermission.AUDIT_LOGS
@@ -26,6 +28,7 @@ public enum BoardRole {
             BoardPermission.CATALOG,
             BoardPermission.COUPONS,
             BoardPermission.PLANS,
+            BoardPermission.SPORTS,
             BoardPermission.SITE,
             BoardPermission.USERS,
             BoardPermission.AUDIT_LOGS
@@ -36,6 +39,7 @@ public enum BoardRole {
             BoardPermission.PLANS
     )),
     ESPORTES("Esportes", false, List.of(
+            BoardPermission.SPORTS,
             BoardPermission.CATALOG
     )),
     EVENTOS("Eventos", false, List.of(

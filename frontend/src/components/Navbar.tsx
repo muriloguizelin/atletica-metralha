@@ -67,6 +67,9 @@ export function Navbar() {
           <NavLink to="/intermed" className={navLinkClass}>
             Intermed 2026
           </NavLink>
+          <NavLink to="/esportes" className={navLinkClass}>
+            Esportes
+          </NavLink>
           <NavLink to="/associacao" className={navLinkClass}>
             Seja Sócio
           </NavLink>
@@ -160,6 +163,9 @@ export function Navbar() {
             </NavLink>
             <NavLink to="/intermed" onClick={() => setMobileOpen(false)} className={navLinkClass}>
               Intermed 2026
+            </NavLink>
+            <NavLink to="/esportes" onClick={() => setMobileOpen(false)} className={navLinkClass}>
+              Esportes
             </NavLink>
             <NavLink to="/associacao" onClick={() => setMobileOpen(false)} className={navLinkClass}>
               Seja Sócio

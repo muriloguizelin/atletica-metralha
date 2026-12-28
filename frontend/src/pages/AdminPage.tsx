@@ -21,6 +21,7 @@ import {
   Tag,
   Trash2,
   TrendingUp,
+  Trophy,
   Upload,
   Users,
 } from 'lucide-react';
@@ -39,6 +40,7 @@ import { AdminUsersTab, BOARD_ROLE_LABEL } from '../components/admin/AdminUsersT
 import { AdminSiteSettingsTab } from '../components/admin/AdminSiteSettingsTab';
 import { AdminCouponsTab } from '../components/admin/AdminCouponsTab';
 import { AdminAuditLogsTab } from '../components/admin/AdminAuditLogsTab';
+import { AdminSportsTab } from '../components/admin/AdminSportsTab';
 
 const PRESET_SIZES = [
   'PP',
@@ -54,7 +56,7 @@ const PRESET_SIZES = [
   'GG Baby Look',
 ];
 
-type AdminTab = 'orders' | 'catalog' | 'coupons' | 'plans' | 'users' | 'site' | 'logs';
+type AdminTab = 'orders' | 'catalog' | 'coupons' | 'sports' | 'plans' | 'users' | 'site' | 'logs';
 
 interface ProductEditDraft {
   name: string;
@@ -176,6 +178,7 @@ export function AdminPage() {
       orders: 'ORDERS',
       catalog: 'CATALOG',
       coupons: 'COUPONS',
+      sports: 'SPORTS',
       plans: 'PLANS',
       users: 'USERS',
       site: 'SITE',
@@ -768,6 +771,7 @@ export function AdminPage() {
           [
             { id: 'orders', label: `Pedidos (${orders.length})`, icon: PackageCheck, perm: 'ORDERS' },
             { id: 'catalog', label: `Catálogo & Estoque (${products.length})`, icon: Package, perm: 'CATALOG' },
+            { id: 'sports', label: 'Esportes & Chamada', icon: Trophy, perm: 'SPORTS' },
             { id: 'coupons', label: 'Cupons', icon: Tag, perm: 'COUPONS' },
             { id: 'plans', label: 'Planos de Sócio', icon: Crown, perm: 'PLANS' },
             { id: 'users', label: 'Diretoria & Cargos', icon: Users, perm: 'USERS' },
@@ -799,6 +803,8 @@ export function AdminPage() {
 
       {tab === 'logs' ? (
         <AdminAuditLogsTab />
+      ) : tab === 'sports' ? (
+        <AdminSportsTab onNotify={setMessage} />
       ) : tab === 'coupons' ? (
         <AdminCouponsTab onNotify={setMessage} />
       ) : tab === 'plans' ? (

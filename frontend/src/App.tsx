@@ -13,6 +13,7 @@ import { OrdersPage } from './pages/OrdersPage';
 import { AuthPage } from './pages/AuthPage';
 import { AdminPage } from './pages/AdminPage';
 import { DiretoriaLoginPage } from './pages/DiretoriaLoginPage';
+import { SportsPage } from './pages/SportsPage';
 
 function StoreLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -59,6 +60,14 @@ export default function App() {
                 element={
                   <StoreLayout>
                     <IntermedPage />
+                  </StoreLayout>
+                }
+              />
+              <Route
+                path="/esportes"
+                element={
+                  <StoreLayout>
+                    <SportsPage />
                   </StoreLayout>
                 }
               />

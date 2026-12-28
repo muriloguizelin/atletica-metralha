@@ -14,19 +14,19 @@ const BOARD_ROLE_OPTIONS: {
     value: 'PRESIDENTE',
     label: 'Presidente (Acesso Total)',
     fullAccess: true,
-    defaultPerms: ['ORDERS', 'CATALOG', 'COUPONS', 'PLANS', 'SITE', 'USERS', 'AUDIT_LOGS'],
+    defaultPerms: ['ORDERS', 'CATALOG', 'COUPONS', 'PLANS', 'SPORTS', 'SITE', 'USERS', 'AUDIT_LOGS'],
   },
   {
     value: 'VICE_PRESIDENTE',
     label: 'Vice-Presidente (Acesso Total)',
     fullAccess: true,
-    defaultPerms: ['ORDERS', 'CATALOG', 'COUPONS', 'PLANS', 'SITE', 'USERS', 'AUDIT_LOGS'],
+    defaultPerms: ['ORDERS', 'CATALOG', 'COUPONS', 'PLANS', 'SPORTS', 'SITE', 'USERS', 'AUDIT_LOGS'],
   },
   {
     value: 'SECRETARIO',
     label: 'Secretário (Acesso Total)',
     fullAccess: true,
-    defaultPerms: ['ORDERS', 'CATALOG', 'COUPONS', 'PLANS', 'SITE', 'USERS', 'AUDIT_LOGS'],
+    defaultPerms: ['ORDERS', 'CATALOG', 'COUPONS', 'PLANS', 'SPORTS', 'SITE', 'USERS', 'AUDIT_LOGS'],
   },
   {
     value: 'FINANCEIRO',
@@ -36,7 +36,7 @@ const BOARD_ROLE_OPTIONS: {
   {
     value: 'ESPORTES',
     label: 'Esportes (setorial)',
-    defaultPerms: ['CATALOG'],
+    defaultPerms: ['SPORTS', 'CATALOG'],
   },
   {
     value: 'EVENTOS',
@@ -48,6 +48,7 @@ const BOARD_ROLE_OPTIONS: {
 const PERMISSION_LABELS: { key: BoardPermission; label: string }[] = [
   { key: 'ORDERS', label: 'Pedidos & Baixas' },
   { key: 'CATALOG', label: 'Catálogo, Estoque & Intermed' },
+  { key: 'SPORTS', label: 'Esportes, Atletas & Chamada' },
   { key: 'COUPONS', label: 'Cupons de Desconto' },
   { key: 'PLANS', label: 'Planos de Sócio' },
   { key: 'SITE', label: 'Personalizar Site' },

@@ -76,6 +76,26 @@ const ACTION_META: Record<string, { label: string; style: string }> = {
     label: 'Site Editado',
     style: 'bg-subtle text-ink-primary',
   },
+  SPORT_CREATED: {
+    label: 'Esporte Criado',
+    style: 'bg-status-success-bg text-status-success-text',
+  },
+  SPORT_UPDATED: {
+    label: 'Esporte Editado',
+    style: 'bg-subtle text-ink-primary',
+  },
+  ATHLETE_STATUS_UPDATED: {
+    label: 'Validação Atleta',
+    style: 'bg-gold-subtle text-status-warning-text',
+  },
+  TRAINING_CREATED: {
+    label: 'Treino Registrado',
+    style: 'bg-status-success-bg text-status-success-text',
+  },
+  TRAINING_ATTENDANCE_SAVED: {
+    label: 'Chamada Salva',
+    style: 'bg-status-success-bg text-status-success-text',
+  },
 };
 
 const ROLE_LABELS: Record<string, string> = {

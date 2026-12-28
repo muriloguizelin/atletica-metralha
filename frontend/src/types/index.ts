@@ -16,9 +16,13 @@ export type BoardPermission =
   | 'CATALOG'
   | 'COUPONS'
   | 'PLANS'
+  | 'SPORTS'
   | 'SITE'
   | 'USERS'
   | 'AUDIT_LOGS';
+export type SportCategory = 'INDIVIDUAL' | 'COLLECTIVE';
+export type SportGender = 'MASCULINO' | 'FEMININO' | 'MISTO';
+export type EnrollmentStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
 export interface UserProfile {
   id: number;
@@ -198,6 +202,57 @@ export interface CouponValidation {
   discountValue: number;
   discountCents: number;
   finalTotalCents: number;
+}
+
+export interface Sport {
+  id: number;
+  slug: string;
+  name: string;
+  category: SportCategory;
+  gender: SportGender;
+  scheduleInfo: string | null;
+  directorName: string | null;
+  active: boolean;
+  athletesCount: number;
+  trainingsCount: number;
+}
+
+export interface AthleteEnrollment {
+  id: number;
+  sportId: number;
+  sportName: string;
+  userId: number;
+  athleteName: string;
+  athleteEmail: string;
+  athleteCpf: string | null;
+  athleteRg: string | null;
+  athleteRa: string | null;
+  athletePhone: string | null;
+  status: EnrollmentStatus;
+  photoIdUrl: string | null;
+  enrollmentProofUrl: string | null;
+  notes: string | null;
+  presences: number;
+  totalSessions: number;
+  attendancePercent: number;
+  createdAt: string;
+}
+
+export interface TrainingAttendanceItem {
+  enrollmentId: number;
+  athleteName: string;
+  present: boolean;
+}
+
+export interface TrainingSession {
+  id: number;
+  sportId: number;
+  sessionDate: string;
+  title: string;
+  createdByName: string;
+  presentCount: number;
+  attendances: TrainingAttendanceItem[];
+  createdAt: string;
 }
 
 export interface CartItem {
