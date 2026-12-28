@@ -18,6 +18,9 @@ import {
   SportGender,
   TrainingSession,
 } from '../../types';
+import { useTableFilter } from '../../hooks/useTableFilter';
+import { TableToolbar } from '../ui/TableToolbar';
+import { PaginationBar } from '../ui/PaginationBar';
 
 interface Props {
   onNotify: (msg: string) => void;
@@ -54,6 +57,26 @@ export function AdminSportsTab({ onNotify }: Props) {
   const [savingSessionId, setSavingSessionId] = useState<number | null>(null);
   const [savedSessionId, setSavedSessionId] = useState<number | null>(null);
   const [creatingTraining, setCreatingTraining] = useState(false);
+
+  const athletesTable = useTableFilter<AthleteEnrollment>({
+    items: athletes,
+    getSearchValues: (a) => [
+      a.athleteName,
+      a.athleteEmail,
+      a.athleteCpf,
+      a.athleteRg,
+      a.athleteRa,
+      a.athletePhone,
+      a.notes,
+    ],
+    filterPredicate: (a, f) => {
+      if (f === 'PENDING') return a.status === 'PENDING';
+      if (f === 'APPROVED') return a.status === 'APPROVED';
+      if (f === 'REJECTED') return a.status === 'REJECTED';
+      return true;
+    },
+    initialPageSize: 10,
+  });
 
   const loadSports = useCallback(async () => {
     setLoading(true);
@@ -435,20 +458,36 @@ export function AdminSportsTab({ onNotify }: Props) {
           </div>
 
           {subTab === 'athletes' ? (
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-surface shadow-sm">
-              <table className="min-w-full divide-y divide-slate-200 text-sm">
-                <thead className="bg-canvas text-left text-xs font-bold uppercase text-ink-muted">
-                  <tr>
-                    <th className="px-4 py-3">Atleta</th>
-                    <th className="px-4 py-3">Dados (RA / CPF / RG)</th>
-                    <th className="px-4 py-3">Documentos</th>
-                    <th className="px-4 py-3">Frequência</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 text-right">Validação</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {athletes.map((a) => {
+            <div className="space-y-3">
+              <TableToolbar
+                query={athletesTable.query}
+                onQueryChange={athletesTable.setQuery}
+                placeholder="Buscar atleta por nome, e-mail, CPF, RG, RA ou WhatsApp..."
+                totalFiltered={athletesTable.totalFiltered}
+                totalItems={athletes.length}
+                filterValue={athletesTable.filterValue}
+                onFilterChange={athletesTable.setFilterValue}
+                filterOptions={[
+                  { value: 'ALL', label: 'Todos' },
+                  { value: 'PENDING', label: 'Em análise' },
+                  { value: 'APPROVED', label: 'Aprovados' },
+                  { value: 'REJECTED', label: 'Recusados' },
+                ]}
+              />
+              <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-surface shadow-sm">
+                <table className="min-w-full divide-y divide-slate-200 text-sm">
+                  <thead className="bg-canvas text-left text-xs font-bold uppercase text-ink-muted">
+                    <tr>
+                      <th className="px-4 py-3">Atleta</th>
+                      <th className="px-4 py-3">Dados (RA / CPF / RG)</th>
+                      <th className="px-4 py-3">Documentos</th>
+                      <th className="px-4 py-3">Frequência</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-right">Validação</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {athletesTable.paginatedItems.map((a) => {
                     const st = STATUS_STYLE[a.status];
                     return (
                       <tr key={a.id} className="hover:bg-canvas/60">
@@ -534,15 +573,26 @@ export function AdminSportsTab({ onNotify }: Props) {
                       </tr>
                     );
                   })}
-                  {athletes.length === 0 && (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-10 text-center text-sm text-ink-muted">
-                        Nenhum atleta inscrito em {selectedSport.name} ainda.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+                    {athletesTable.paginatedItems.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-10 text-center text-sm text-ink-muted">
+                          Nenhum atleta encontrado em {selectedSport.name} para esta busca.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+                <PaginationBar
+                  page={athletesTable.page}
+                  totalPages={athletesTable.totalPages}
+                  pageSize={athletesTable.pageSize}
+                  totalFiltered={athletesTable.totalFiltered}
+                  startItem={athletesTable.startItem}
+                  endItem={athletesTable.endItem}
+                  onPageChange={athletesTable.setPage}
+                  onPageSizeChange={athletesTable.setPageSize}
+                />
+              </div>
             </div>
           ) : (
             <div className="space-y-4">

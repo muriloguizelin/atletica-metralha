@@ -16,6 +16,7 @@ import { apiFetch, formatBRL, formatDateTime, getStoredToken, parsePriceToCents 
 import {
   AdminUser,
   CashbookSummary,
+  CashEntry,
   CashEntryType,
   CostCenter,
   InstallmentItem,
@@ -25,6 +26,9 @@ import {
   Product,
   ReceivablesOverview,
 } from '../../types';
+import { useTableFilter } from '../../hooks/useTableFilter';
+import { TableToolbar } from '../ui/TableToolbar';
+import { PaginationBar } from '../ui/PaginationBar';
 
 interface Props {
   onNotify: (msg: string) => void;
@@ -104,6 +108,44 @@ export function AdminFinanceTab({ onNotify }: Props) {
     { variantId: number; label: string; unitPriceCents: number; quantity: number }[]
   >([]);
   const [savingPos, setSavingPos] = useState(false);
+
+  const cashbookTable = useTableFilter<CashEntry>({
+    items: cashbook?.entries || [],
+    getSearchValues: (e) => [
+      e.description,
+      e.referenceCode,
+      e.createdByName,
+      COST_CENTER_LABELS[e.costCenter],
+      PAYMENT_LABELS[e.paymentMethod],
+      e.entryDate,
+    ],
+    filterPredicate: (e, f) => {
+      if (f === 'INCOME') return e.entryType === 'INCOME';
+      if (f === 'EXPENSE') return e.entryType === 'EXPENSE';
+      return true;
+    },
+    initialPageSize: 10,
+  });
+
+  const receivablesTable = useTableFilter<InstallmentItem>({
+    items: receivables?.installments || [],
+    getSearchValues: (i) => [
+      i.userName,
+      i.userEmail,
+      i.userPhone,
+      i.planTitle,
+      i.dueDate,
+      INST_STATUS[i.status].label,
+    ],
+    filterPredicate: (i, f) => {
+      if (f === 'OPEN') return i.status !== 'PAID';
+      if (f === 'OVERDUE') return i.overdue;
+      if (f === 'SUBMITTED') return i.status === 'SUBMITTED';
+      if (f === 'PAID') return i.status === 'PAID';
+      return true;
+    },
+    initialPageSize: 10,
+  });
 
   const loadAll = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -614,6 +656,22 @@ export function AdminFinanceTab({ onNotify }: Props) {
             </div>
           </form>
 
+          {/* Busca e Filtro Livro-Caixa */}
+          <TableToolbar
+            query={cashbookTable.query}
+            onQueryChange={cashbookTable.setQuery}
+            placeholder="Buscar no livro-caixa por descrição, referência, diretor, centro de custo ou data..."
+            totalFiltered={cashbookTable.totalFiltered}
+            totalItems={cashbook.entries.length}
+            filterValue={cashbookTable.filterValue}
+            onFilterChange={cashbookTable.setFilterValue}
+            filterOptions={[
+              { value: 'ALL', label: 'Todos' },
+              { value: 'INCOME', label: 'Entradas (+)' },
+              { value: 'EXPENSE', label: 'Saídas (-)' },
+            ]}
+          />
+
           {/* Tabela Livro-Caixa */}
           <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-surface shadow-sm">
             <table className="min-w-full divide-y divide-slate-200 text-xs">
@@ -629,7 +687,7 @@ export function AdminFinanceTab({ onNotify }: Props) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {cashbook.entries.map((e) => (
+                {cashbookTable.paginatedItems.map((e) => (
                   <tr key={e.id} className="hover:bg-canvas/60">
                     <td className="whitespace-nowrap px-4 py-3 font-mono text-ink-secondary">
                       {e.entryDate}
@@ -657,8 +715,25 @@ export function AdminFinanceTab({ onNotify }: Props) {
                     </td>
                   </tr>
                 ))}
+                {cashbookTable.paginatedItems.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-8 text-center text-ink-muted">
+                      Nenhum lançamento encontrado para esta busca.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
+            <PaginationBar
+              page={cashbookTable.page}
+              totalPages={cashbookTable.totalPages}
+              pageSize={cashbookTable.pageSize}
+              totalFiltered={cashbookTable.totalFiltered}
+              startItem={cashbookTable.startItem}
+              endItem={cashbookTable.endItem}
+              onPageChange={cashbookTable.setPage}
+              onPageSizeChange={cashbookTable.setPageSize}
+            />
           </div>
         </div>
       )}
@@ -753,6 +828,23 @@ export function AdminFinanceTab({ onNotify }: Props) {
             </form>
           )}
 
+          <TableToolbar
+            query={receivablesTable.query}
+            onQueryChange={receivablesTable.setQuery}
+            placeholder="Buscar parcela por aluno, e-mail, WhatsApp, título ou vencimento..."
+            totalFiltered={receivablesTable.totalFiltered}
+            totalItems={receivables.installments.length}
+            filterValue={receivablesTable.filterValue}
+            onFilterChange={receivablesTable.setFilterValue}
+            filterOptions={[
+              { value: 'ALL', label: 'Todas' },
+              { value: 'OPEN', label: 'Em Aberto' },
+              { value: 'OVERDUE', label: 'Vencidas' },
+              { value: 'SUBMITTED', label: 'Comprovante p/ Conferir' },
+              { value: 'PAID', label: 'Pagas' },
+            ]}
+          />
+
           <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-surface shadow-sm">
             <table className="min-w-full divide-y divide-slate-200 text-xs">
               <thead className="bg-canvas text-left font-bold uppercase text-ink-muted">
@@ -766,7 +858,7 @@ export function AdminFinanceTab({ onNotify }: Props) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {receivables.installments.map((i) => {
+                {receivablesTable.paginatedItems.map((i) => {
                   const st = INST_STATUS[i.status];
                   return (
                     <tr key={i.id} className="hover:bg-canvas/60">
@@ -814,15 +906,25 @@ export function AdminFinanceTab({ onNotify }: Props) {
                     </tr>
                   );
                 })}
-                {receivables.installments.length === 0 && (
+                {receivablesTable.paginatedItems.length === 0 && (
                   <tr>
                     <td colSpan={6} className="px-4 py-8 text-center text-ink-muted">
-                      Nenhuma parcela cadastrada ainda. Crie um parcelamento na aba "Parcelamento Pix".
+                      Nenhuma parcela encontrada para os filtros aplicados.
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
+            <PaginationBar
+              page={receivablesTable.page}
+              totalPages={receivablesTable.totalPages}
+              pageSize={receivablesTable.pageSize}
+              totalFiltered={receivablesTable.totalFiltered}
+              startItem={receivablesTable.startItem}
+              endItem={receivablesTable.endItem}
+              onPageChange={receivablesTable.setPage}
+              onPageSizeChange={receivablesTable.setPageSize}
+            />
           </div>
         </div>
       )}

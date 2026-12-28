@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshCw, Search, ShieldAlert } from 'lucide-react';
+import { RefreshCw, ShieldAlert } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../../lib/api';
 import { AuditLog } from '../../types';
+import { useTableFilter } from '../../hooks/useTableFilter';
+import { TableToolbar } from '../ui/TableToolbar';
+import { PaginationBar } from '../ui/PaginationBar';
 
 const ACTION_META: Record<string, { label: string; style: string }> = {
   ORDER_DELIVERY_TOGGLED: {
@@ -113,21 +116,32 @@ export function AdminAuditLogsTab() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionFilter, setActionFilter] = useState('');
-  const [search, setSearch] = useState('');
+
+  const logsTable = useTableFilter<AuditLog>({
+    items: logs,
+    getSearchValues: (l) => [
+      l.actorName,
+      l.actorEmail,
+      l.actorBoardRole,
+      l.action,
+      ACTION_META[l.action]?.label,
+      l.summary,
+      l.targetType,
+      l.targetId,
+    ],
+    initialPageSize: 25,
+  });
 
   const loadLogs = useCallback(async () => {
     setLoading(true);
     try {
-      const params = new URLSearchParams();
-      if (actionFilter) params.set('action', actionFilter);
-      if (search.trim()) params.set('search', search.trim());
-      const qs = params.toString() ? `?${params.toString()}` : '';
+      const qs = actionFilter ? `?action=${encodeURIComponent(actionFilter)}` : '';
       const data = await apiFetch<AuditLog[]>(`/api/admin/audit-logs${qs}`);
       setLogs(data);
     } finally {
       setLoading(false);
     }
-  }, [actionFilter, search]);
+  }, [actionFilter]);
 
   useEffect(() => {
     loadLogs();
@@ -150,16 +164,6 @@ export function AdminAuditLogsTab() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
-            <input
-              placeholder="Buscar pessoa, pedido, item..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-60 rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-3 text-xs text-ink-primary"
-            />
-          </div>
-
           <select
             value={actionFilter}
             onChange={(e) => setActionFilter(e.target.value)}
@@ -184,21 +188,30 @@ export function AdminAuditLogsTab() {
         </div>
       </div>
 
+      <TableToolbar
+        query={logsTable.query}
+        onQueryChange={logsTable.setQuery}
+        placeholder="Buscar log por diretor, e-mail, ação, pedido, atleta ou resumo..."
+        totalFiltered={logsTable.totalFiltered}
+        totalItems={logs.length}
+      />
+
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-surface shadow-sm">
         {loading ? (
           <div className="h-48 motion-safe:animate-pulse bg-subtle" />
         ) : (
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead className="bg-canvas text-left text-xs font-bold uppercase text-ink-muted">
-              <tr>
-                <th className="px-4 py-3">Data / Hora</th>
-                <th className="px-4 py-3">Responsável</th>
-                <th className="px-4 py-3">Ação</th>
-                <th className="px-4 py-3">O que foi feito</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {logs.map((log) => {
+          <>
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-canvas text-left text-xs font-bold uppercase text-ink-muted">
+                <tr>
+                  <th className="px-4 py-3">Data / Hora</th>
+                  <th className="px-4 py-3">Responsável</th>
+                  <th className="px-4 py-3">Ação</th>
+                  <th className="px-4 py-3">O que foi feito</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {logsTable.paginatedItems.map((log) => {
                 const meta = ACTION_META[log.action] || {
                   label: log.action,
                   style: 'bg-subtle text-ink-secondary',
@@ -231,15 +244,26 @@ export function AdminAuditLogsTab() {
                   </tr>
                 );
               })}
-              {logs.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="px-4 py-10 text-center text-sm text-ink-muted">
-                    Nenhum registro encontrado para este filtro.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                {logsTable.paginatedItems.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="px-4 py-10 text-center text-sm text-ink-muted">
+                      Nenhum registro encontrado para este filtro.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+            <PaginationBar
+              page={logsTable.page}
+              totalPages={logsTable.totalPages}
+              pageSize={logsTable.pageSize}
+              totalFiltered={logsTable.totalFiltered}
+              startItem={logsTable.startItem}
+              endItem={logsTable.endItem}
+              onPageChange={logsTable.setPage}
+              onPageSizeChange={logsTable.setPageSize}
+            />
+          </>
         )}
       </div>
     </div>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Copy,
+  Edit3,
   Megaphone,
   Plus,
   QrCode,
@@ -9,7 +10,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { apiFetch, formatBRL, formatDateTime, parsePriceToCents } from '../../lib/api';
-import { CheckInResult, EventItem, EventTicket, PromoterReport } from '../../types';
+import { CheckInResult, EventBatch, EventItem, EventTicket, PromoterReport } from '../../types';
+import { useTableFilter } from '../../hooks/useTableFilter';
+import { TableToolbar } from '../ui/TableToolbar';
+import { PaginationBar } from '../ui/PaginationBar';
 
 interface Props {
   onNotify: (msg: string) => void;
@@ -25,14 +29,17 @@ export function AdminEventsTab({ onNotify }: Props) {
   const [eventTickets, setEventTickets] = useState<EventTicket[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Novo evento
+  // Novo evento / Editar evento
   const [showNewEvent, setShowNewEvent] = useState(false);
+  const [editingEventId, setEditingEventId] = useState<number | null>(null);
   const [evTitle, setEvTitle] = useState('');
   const [evVenue, setEvVenue] = useState('');
   const [evDate, setEvDate] = useState('');
   const [evDesc, setEvDesc] = useState('');
+  const [evActive, setEvActive] = useState(true);
 
-  // Novo lote
+  // Novo lote / Editar lote
+  const [editingBatchId, setEditingBatchId] = useState<number | null>(null);
   const [batchName, setBatchName] = useState('');
   const [batchOrder, setBatchOrder] = useState('1');
   const [batchPrice, setBatchPrice] = useState('60.00');
@@ -51,6 +58,35 @@ export function AdminEventsTab({ onNotify }: Props) {
   const [promoCode, setPromoCode] = useState('');
   const [promoPhone, setPromoPhone] = useState('');
   const [promoCommission, setPromoCommission] = useState('10');
+
+  const ticketsTable = useTableFilter<EventTicket>({
+    items: eventTickets,
+    getSearchValues: (t) => [
+      t.holderName,
+      t.holderCpf,
+      t.holderEmail,
+      t.qrToken,
+      t.batchName,
+      t.promoterCode,
+    ],
+    filterPredicate: (t, f) => {
+      if (f === 'ACTIVE') return t.status === 'ACTIVE';
+      if (f === 'CHECKED_IN') return t.status === 'CHECKED_IN';
+      return true;
+    },
+    initialPageSize: 10,
+  });
+
+  const promotersTable = useTableFilter<PromoterReport>({
+    items: promoters,
+    getSearchValues: (p) => [p.name, p.code, p.phone, p.email],
+    filterPredicate: (p, f) => {
+      if (f === 'ACTIVE') return p.active;
+      if (f === 'INACTIVE') return !p.active;
+      return true;
+    },
+    initialPageSize: 10,
+  });
 
   const loadAll = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -85,52 +121,114 @@ export function AdminEventsTab({ onNotify }: Props) {
 
   const selectedEvent = events.find((e) => e.id === selectedEventId) || null;
 
-  const handleCreateEvent = async (e: React.FormEvent) => {
+  const startEditEvent = (ev: EventItem) => {
+    setEditingEventId(ev.id);
+    setEvTitle(ev.title);
+    setEvVenue(ev.venue);
+    const localDt = new Date(ev.eventDate);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    setEvDate(
+      `${localDt.getFullYear()}-${pad(localDt.getMonth() + 1)}-${pad(localDt.getDate())}T${pad(localDt.getHours())}:${pad(localDt.getMinutes())}`
+    );
+    setEvDesc(ev.description || '');
+    setEvActive(ev.active);
+    setShowNewEvent(true);
+  };
+
+  const resetEventForm = () => {
+    setShowNewEvent(false);
+    setEditingEventId(null);
+    setEvTitle('');
+    setEvVenue('');
+    setEvDate('');
+    setEvDesc('');
+    setEvActive(true);
+  };
+
+  const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const created = await apiFetch<EventItem>('/api/admin/events', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: evTitle,
-          venue: evVenue,
-          eventDate: new Date(evDate).toISOString(),
-          description: evDesc,
-          active: true,
-        }),
-      });
-      setShowNewEvent(false);
-      setEvTitle('');
-      setEvVenue('');
-      setEvDesc('');
-      setSelectedEventId(created.id);
-      onNotify(`Evento "${created.title}" criado! Agora adicione os lotes de ingressos.`);
+      const payload = {
+        title: evTitle,
+        venue: evVenue,
+        eventDate: new Date(evDate).toISOString(),
+        description: evDesc,
+        active: evActive,
+      };
+      if (editingEventId) {
+        const updated = await apiFetch<EventItem>(`/api/admin/events/${editingEventId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        resetEventForm();
+        onNotify(`Evento "${updated.title}" atualizado com sucesso!`);
+      } else {
+        const created = await apiFetch<EventItem>('/api/admin/events', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        resetEventForm();
+        setSelectedEventId(created.id);
+        onNotify(`Evento "${created.title}" criado! Agora adicione os lotes de ingressos.`);
+      }
       await loadAll(true);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao criar evento.');
+      onNotify(err instanceof Error ? err.message : 'Erro ao salvar evento.');
     }
   };
 
-  const handleAddBatch = async (e: React.FormEvent) => {
+  const startEditBatch = (b: EventBatch) => {
+    setEditingBatchId(b.id);
+    setBatchName(b.name);
+    setBatchOrder(String(b.batchOrder));
+    setBatchPrice((b.priceCents / 100).toFixed(2));
+    setBatchMemberPrice((b.memberPriceCents / 100).toFixed(2));
+    setBatchQty(String(b.quantityTotal));
+    setBatchCombo(b.combo);
+    setBatchComboSize(String(b.comboSize));
+  };
+
+  const resetBatchForm = () => {
+    setEditingBatchId(null);
+    setBatchName('');
+    setBatchOrder('1');
+    setBatchPrice('60.00');
+    setBatchMemberPrice('45.00');
+    setBatchQty('100');
+    setBatchCombo(false);
+    setBatchComboSize('4');
+  };
+
+  const handleSaveBatch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedEvent) return;
+    const payload = {
+      name: batchName,
+      batchOrder: Number(batchOrder),
+      priceCents: parsePriceToCents(batchPrice),
+      memberPriceCents: parsePriceToCents(batchMemberPrice),
+      quantityTotal: Number(batchQty),
+      combo: batchCombo,
+      comboSize: batchCombo ? Number(batchComboSize) : 1,
+    };
     try {
-      await apiFetch<EventItem>(`/api/admin/events/${selectedEvent.id}/batches`, {
-        method: 'POST',
-        body: JSON.stringify({
-          name: batchName,
-          batchOrder: Number(batchOrder),
-          priceCents: parsePriceToCents(batchPrice),
-          memberPriceCents: parsePriceToCents(batchMemberPrice),
-          quantityTotal: Number(batchQty),
-          combo: batchCombo,
-          comboSize: batchCombo ? Number(batchComboSize) : 1,
-        }),
-      });
-      setBatchName('');
-      onNotify('Lote adicionado ao evento!');
+      if (editingBatchId) {
+        await apiFetch<EventItem>(`/api/admin/events/batches/${editingBatchId}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
+        onNotify('Lote atualizado com sucesso!');
+      } else {
+        await apiFetch<EventItem>(`/api/admin/events/${selectedEvent.id}/batches`, {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        onNotify('Lote adicionado ao evento!');
+      }
+      resetBatchForm();
       await loadAll(true);
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Erro ao adicionar lote.');
+      onNotify(err instanceof Error ? err.message : 'Erro ao salvar lote.');
     }
   };
 
@@ -218,7 +316,10 @@ export function AdminEventsTab({ onNotify }: Props) {
 
         <button
           type="button"
-          onClick={() => setShowNewEvent((v) => !v)}
+          onClick={() => {
+            if (showNewEvent) resetEventForm();
+            else setShowNewEvent(true);
+          }}
           className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold uppercase text-white shadow hover:bg-emerald-700"
         >
           <Plus className="h-4 w-4" />
@@ -228,9 +329,14 @@ export function AdminEventsTab({ onNotify }: Props) {
 
       {showNewEvent && (
         <form
-          onSubmit={handleCreateEvent}
+          onSubmit={handleSaveEvent}
           className="grid gap-3 rounded-2xl border border-emerald-300 bg-surface p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-3"
         >
+          <div className="sm:col-span-2 lg:col-span-3">
+            <h3 className="font-heading text-lg font-extrabold uppercase text-ink-primary">
+              {editingEventId ? 'Editar Evento' : 'Novo Evento'}
+            </h3>
+          </div>
           <div>
             <label className="block text-[11px] font-bold uppercase text-ink-secondary">Título</label>
             <input
@@ -261,7 +367,7 @@ export function AdminEventsTab({ onNotify }: Props) {
               className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
             />
           </div>
-          <div className="sm:col-span-2 lg:col-span-3">
+          <div className="sm:col-span-2 lg:col-span-2">
             <label className="block text-[11px] font-bold uppercase text-ink-secondary">Descrição</label>
             <input
               placeholder="Open bar, atrações, regras..."
@@ -270,10 +376,20 @@ export function AdminEventsTab({ onNotify }: Props) {
               className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
             />
           </div>
+          <div className="flex items-end">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-ink-primary">
+              <input
+                type="checkbox"
+                checked={evActive}
+                onChange={(e) => setEvActive(e.target.checked)}
+              />
+              Evento visível na loja pública
+            </label>
+          </div>
           <div className="flex justify-end gap-2 sm:col-span-2 lg:col-span-3">
             <button
               type="button"
-              onClick={() => setShowNewEvent(false)}
+              onClick={resetEventForm}
               className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold uppercase text-slate-600"
             >
               Cancelar
@@ -282,7 +398,7 @@ export function AdminEventsTab({ onNotify }: Props) {
               type="submit"
               className="rounded-lg bg-emerald-600 px-5 py-2 text-xs font-bold uppercase text-white hover:bg-emerald-700"
             >
-              Salvar Evento
+              {editingEventId ? 'Salvar Alterações' : 'Salvar Evento'}
             </button>
           </div>
         </form>
@@ -343,12 +459,25 @@ export function AdminEventsTab({ onNotify }: Props) {
           {selectedEvent && (
             <div className="space-y-4">
               <div className="rounded-2xl border border-slate-200 bg-surface p-5 shadow-sm">
-                <h3 className="font-heading text-xl font-extrabold uppercase text-ink-primary">
-                  {selectedEvent.title}
-                </h3>
-                <p className="text-xs text-ink-secondary">
-                  {selectedEvent.venue} • {formatDateTime(selectedEvent.eventDate)}
-                </p>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h3 className="font-heading text-xl font-extrabold uppercase text-ink-primary">
+                      {selectedEvent.title}
+                    </h3>
+                    <p className="text-xs text-ink-secondary">
+                      {selectedEvent.venue} • {formatDateTime(selectedEvent.eventDate)}
+                      {!selectedEvent.active && ' • (Oculto)'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => startEditEvent(selectedEvent)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold uppercase text-ink-primary hover:bg-subtle"
+                  >
+                    <Edit3 className="h-3.5 w-3.5 text-accent-text" />
+                    Editar Evento
+                  </button>
+                </div>
 
                 <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {selectedEvent.batches.map((b) => (
@@ -378,22 +507,32 @@ export function AdminEventsTab({ onNotify }: Props) {
                         Geral: <strong>{formatBRL(b.priceCents)}</strong> • Sócio:{' '}
                         <strong>{formatBRL(b.memberPriceCents)}</strong>
                       </p>
-                      <p className="mt-1 text-xs text-ink-muted">
-                        Vendidos: {b.quantitySold}/{b.quantityTotal}
-                        {b.combo ? ` • Combo (${b.comboSize} ingressos)` : ` • Ordem #${b.batchOrder}`}
-                      </p>
+                      <div className="mt-1 flex items-center justify-between text-xs text-ink-muted">
+                        <span>
+                          Vendidos: {b.quantitySold}/{b.quantityTotal}
+                          {b.combo ? ` • Combo (${b.comboSize}x)` : ` • Ordem #${b.batchOrder}`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => startEditBatch(b)}
+                          className="inline-flex items-center gap-1 font-bold text-ink-primary hover:underline"
+                        >
+                          <Edit3 className="h-3 w-3" />
+                          Editar
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
 
-                {/* Adicionar novo lote */}
+                {/* Adicionar / Editar lote */}
                 <form
-                  onSubmit={handleAddBatch}
+                  onSubmit={handleSaveBatch}
                   className="mt-5 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-6"
                 >
                   <div className="lg:col-span-2">
                     <label className="block text-[11px] font-bold uppercase text-ink-secondary">
-                      Nome do Lote / Combo
+                      {editingBatchId ? 'Editando Lote / Combo' : 'Nome do Novo Lote / Combo'}
                     </label>
                     <input
                       required
@@ -464,12 +603,21 @@ export function AdminEventsTab({ onNotify }: Props) {
                       />
                     )}
                   </div>
-                  <div className="flex justify-end sm:col-span-2 lg:col-span-3">
+                  <div className="flex justify-end gap-2 sm:col-span-2 lg:col-span-3">
+                    {editingBatchId && (
+                      <button
+                        type="button"
+                        onClick={resetBatchForm}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold uppercase text-slate-600"
+                      >
+                        Cancelar
+                      </button>
+                    )}
                     <button
                       type="submit"
                       className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold uppercase text-white hover:bg-emerald-700"
                     >
-                      + Adicionar Lote
+                      {editingBatchId ? 'Salvar Lote' : '+ Adicionar Lote'}
                     </button>
                   </div>
                 </form>
@@ -538,59 +686,85 @@ export function AdminEventsTab({ onNotify }: Props) {
 
           {/* Lista de ingressos emitidos */}
           {selectedEvent && (
-            <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-surface shadow-sm">
-              <table className="min-w-full divide-y divide-slate-200 text-xs">
-                <thead className="bg-canvas text-left font-bold uppercase text-ink-muted">
-                  <tr>
-                    <th className="px-4 py-3">Titular</th>
-                    <th className="px-4 py-3">Lote</th>
-                    <th className="px-4 py-3">Código QR</th>
-                    <th className="px-4 py-3">Promoter</th>
-                    <th className="px-4 py-3">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {eventTickets.map((t) => (
-                    <tr key={t.id}>
-                      <td className="px-4 py-3 font-bold text-ink-primary">
-                        {t.holderName}
-                        <span className="block text-[11px] font-normal text-ink-muted">
-                          {t.holderCpf || t.holderEmail || ''}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-ink-secondary">{t.batchName}</td>
-                      <td className="px-4 py-3 font-mono text-ink-primary">{t.qrToken}</td>
-                      <td className="px-4 py-3 font-mono text-ink-secondary">
-                        {t.promoterCode || '—'}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`rounded px-2 py-0.5 font-bold ${
-                            t.status === 'CHECKED_IN'
-                              ? 'bg-status-success-bg text-status-success-text'
-                              : t.status === 'ACTIVE'
-                                ? 'bg-subtle text-ink-primary'
-                                : 'bg-status-danger-bg text-status-danger-text'
-                          }`}
-                        >
-                          {t.status === 'CHECKED_IN'
-                            ? `Check-in (${formatDateTime(t.checkedInAt)})`
-                            : t.status === 'ACTIVE'
-                              ? 'Ativo'
-                              : 'Cancelado'}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                  {eventTickets.length === 0 && (
+            <div className="space-y-3">
+              <TableToolbar
+                query={ticketsTable.query}
+                onQueryChange={ticketsTable.setQuery}
+                placeholder="Buscar ingresso por titular, CPF, e-mail, código QR, lote ou promoter..."
+                totalFiltered={ticketsTable.totalFiltered}
+                totalItems={eventTickets.length}
+                filterValue={ticketsTable.filterValue}
+                onFilterChange={ticketsTable.setFilterValue}
+                filterOptions={[
+                  { value: 'ALL', label: 'Todos' },
+                  { value: 'ACTIVE', label: 'Ativos (não entrou)' },
+                  { value: 'CHECKED_IN', label: 'Check-in realizado' },
+                ]}
+              />
+              <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-surface shadow-sm">
+                <table className="min-w-full divide-y divide-slate-200 text-xs">
+                  <thead className="bg-canvas text-left font-bold uppercase text-ink-muted">
                     <tr>
-                      <td colSpan={5} className="px-4 py-8 text-center text-ink-muted">
-                        Nenhum ingresso emitido para este evento ainda.
-                      </td>
+                      <th className="px-4 py-3">Titular</th>
+                      <th className="px-4 py-3">Lote</th>
+                      <th className="px-4 py-3">Código QR</th>
+                      <th className="px-4 py-3">Promoter</th>
+                      <th className="px-4 py-3">Status</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {ticketsTable.paginatedItems.map((t) => (
+                      <tr key={t.id}>
+                        <td className="px-4 py-3 font-bold text-ink-primary">
+                          {t.holderName}
+                          <span className="block text-[11px] font-normal text-ink-muted">
+                            {t.holderCpf || t.holderEmail || ''}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-ink-secondary">{t.batchName}</td>
+                        <td className="px-4 py-3 font-mono text-ink-primary">{t.qrToken}</td>
+                        <td className="px-4 py-3 font-mono text-ink-secondary">
+                          {t.promoterCode || '—'}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`rounded px-2 py-0.5 font-bold ${
+                              t.status === 'CHECKED_IN'
+                                ? 'bg-status-success-bg text-status-success-text'
+                                : t.status === 'ACTIVE'
+                                  ? 'bg-subtle text-ink-primary'
+                                  : 'bg-status-danger-bg text-status-danger-text'
+                            }`}
+                          >
+                            {t.status === 'CHECKED_IN'
+                              ? `Check-in (${formatDateTime(t.checkedInAt)})`
+                              : t.status === 'ACTIVE'
+                                ? 'Ativo'
+                                : 'Cancelado'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                    {ticketsTable.paginatedItems.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-8 text-center text-ink-muted">
+                          Nenhum ingresso encontrado para esta busca.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+                <PaginationBar
+                  page={ticketsTable.page}
+                  totalPages={ticketsTable.totalPages}
+                  pageSize={ticketsTable.pageSize}
+                  totalFiltered={ticketsTable.totalFiltered}
+                  startItem={ticketsTable.startItem}
+                  endItem={ticketsTable.endItem}
+                  onPageChange={ticketsTable.setPage}
+                  onPageSizeChange={ticketsTable.setPageSize}
+                />
+              </div>
             </div>
           )}
         </div>
@@ -655,6 +829,21 @@ export function AdminEventsTab({ onNotify }: Props) {
             </div>
           </form>
 
+          <TableToolbar
+            query={promotersTable.query}
+            onQueryChange={promotersTable.setQuery}
+            placeholder="Buscar promoter por nome, código ou WhatsApp..."
+            totalFiltered={promotersTable.totalFiltered}
+            totalItems={promoters.length}
+            filterValue={promotersTable.filterValue}
+            onFilterChange={promotersTable.setFilterValue}
+            filterOptions={[
+              { value: 'ALL', label: 'Todos' },
+              { value: 'ACTIVE', label: 'Ativos' },
+              { value: 'INACTIVE', label: 'Inativos' },
+            ]}
+          />
+
           <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-surface shadow-sm">
             <table className="min-w-full divide-y divide-slate-200 text-xs">
               <thead className="bg-canvas text-left font-bold uppercase text-ink-muted">
@@ -668,7 +857,7 @@ export function AdminEventsTab({ onNotify }: Props) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {promoters.map((p) => (
+                {promotersTable.paginatedItems.map((p) => (
                   <tr key={p.id}>
                     <td className="px-4 py-3 font-bold text-ink-primary">
                       {p.name}
@@ -707,8 +896,25 @@ export function AdminEventsTab({ onNotify }: Props) {
                     </td>
                   </tr>
                 ))}
+                {promotersTable.paginatedItems.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-ink-muted">
+                      Nenhum promoter encontrado para esta busca.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
+            <PaginationBar
+              page={promotersTable.page}
+              totalPages={promotersTable.totalPages}
+              pageSize={promotersTable.pageSize}
+              totalFiltered={promotersTable.totalFiltered}
+              startItem={promotersTable.startItem}
+              endItem={promotersTable.endItem}
+              onPageChange={promotersTable.setPage}
+              onPageSizeChange={promotersTable.setPageSize}
+            />
           </div>
         </div>
       )}

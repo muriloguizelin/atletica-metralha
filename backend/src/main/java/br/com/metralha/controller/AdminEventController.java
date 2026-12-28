@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -47,6 +48,16 @@ public class AdminEventController {
         return eventService.createEvent(actor, body);
     }
 
+    @PutMapping("/{eventId}")
+    public EventResponse updateEvent(
+            @AuthenticationPrincipal AuthenticatedUser actor,
+            @PathVariable Long eventId,
+            @Valid @RequestBody CreateEventRequest body
+    ) {
+        boardAccessService.requirePermission(actor, BoardPermission.EVENTS);
+        return eventService.updateEvent(actor, eventId, body);
+    }
+
     @PostMapping("/{eventId}/batches")
     @ResponseStatus(HttpStatus.CREATED)
     public EventResponse addBatch(
@@ -56,6 +67,16 @@ public class AdminEventController {
     ) {
         boardAccessService.requirePermission(actor, BoardPermission.EVENTS);
         return eventService.addBatch(actor, eventId, body);
+    }
+
+    @PutMapping("/batches/{batchId}")
+    public EventResponse updateBatch(
+            @AuthenticationPrincipal AuthenticatedUser actor,
+            @PathVariable Long batchId,
+            @Valid @RequestBody CreateBatchRequest body
+    ) {
+        boardAccessService.requirePermission(actor, BoardPermission.EVENTS);
+        return eventService.updateBatch(actor, batchId, body);
     }
 
     @GetMapping("/{eventId}/tickets")

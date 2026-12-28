@@ -2,6 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Plus, Power, Tag, Trash2 } from 'lucide-react';
 import { apiFetch, formatBRL, formatDateTime, parsePriceToCents, sanitizePriceInput } from '../../lib/api';
 import { Coupon, CouponDiscountType } from '../../types';
+import { useTableFilter } from '../../hooks/useTableFilter';
+import { TableToolbar } from '../ui/TableToolbar';
+import { PaginationBar } from '../ui/PaginationBar';
 
 interface Props {
   onNotify: (msg: string) => void;
@@ -19,6 +22,17 @@ export function AdminCouponsTab({ onNotify }: Props) {
   const [minOrderReais, setMinOrderReais] = useState('0.00');
   const [maxUses, setMaxUses] = useState('');
   const [expiresAtDate, setExpiresAtDate] = useState('');
+
+  const couponsTable = useTableFilter<Coupon>({
+    items: coupons,
+    getSearchValues: (c) => [c.code, c.description],
+    filterPredicate: (c, f) => {
+      if (f === 'ACTIVE') return c.active;
+      if (f === 'INACTIVE') return !c.active;
+      return true;
+    },
+    initialPageSize: 10,
+  });
 
   const loadCoupons = useCallback(async () => {
     setLoading(true);
@@ -259,24 +273,40 @@ export function AdminCouponsTab({ onNotify }: Props) {
       </form>
 
       {/* Lista de cupons */}
+      <TableToolbar
+        query={couponsTable.query}
+        onQueryChange={couponsTable.setQuery}
+        placeholder="Buscar cupom por código ou descrição..."
+        totalFiltered={couponsTable.totalFiltered}
+        totalItems={coupons.length}
+        filterValue={couponsTable.filterValue}
+        onFilterChange={couponsTable.setFilterValue}
+        filterOptions={[
+          { value: 'ALL', label: 'Todos' },
+          { value: 'ACTIVE', label: 'Ativos' },
+          { value: 'INACTIVE', label: 'Inativos' },
+        ]}
+      />
+
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-surface shadow-sm">
         {loading ? (
           <div className="h-40 motion-safe:animate-pulse bg-subtle" />
         ) : (
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead className="bg-canvas text-left text-xs font-bold uppercase text-ink-muted">
-              <tr>
-                <th className="px-4 py-3">Código</th>
-                <th className="px-4 py-3">Campanha</th>
-                <th className="px-4 py-3">Desconto</th>
-                <th className="px-4 py-3">Usos</th>
-                <th className="px-4 py-3">Validade</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Ações</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {coupons.map((c) => (
+          <>
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-canvas text-left text-xs font-bold uppercase text-ink-muted">
+                <tr>
+                  <th className="px-4 py-3">Código</th>
+                  <th className="px-4 py-3">Campanha</th>
+                  <th className="px-4 py-3">Desconto</th>
+                  <th className="px-4 py-3">Usos</th>
+                  <th className="px-4 py-3">Validade</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {couponsTable.paginatedItems.map((c) => (
                 <tr key={c.id} className="hover:bg-canvas/60">
                   <td className="whitespace-nowrap px-4 py-3 font-mono text-sm font-bold text-ink-primary">
                     {c.code}
@@ -339,15 +369,26 @@ export function AdminCouponsTab({ onNotify }: Props) {
                   </td>
                 </tr>
               ))}
-              {coupons.length === 0 && (
-                <tr>
-                  <td colSpan={7} className="px-4 py-10 text-center text-sm text-ink-muted">
-                    Nenhum cupom cadastrado ainda.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                {couponsTable.paginatedItems.length === 0 && (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-10 text-center text-sm text-ink-muted">
+                      Nenhum cupom encontrado para esta busca.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+            <PaginationBar
+              page={couponsTable.page}
+              totalPages={couponsTable.totalPages}
+              pageSize={couponsTable.pageSize}
+              totalFiltered={couponsTable.totalFiltered}
+              startItem={couponsTable.startItem}
+              endItem={couponsTable.endItem}
+              onPageChange={couponsTable.setPage}
+              onPageSizeChange={couponsTable.setPageSize}
+            />
+          </>
         )}
       </div>
     </div>

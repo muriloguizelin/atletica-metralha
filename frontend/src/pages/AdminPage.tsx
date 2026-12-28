@@ -46,6 +46,9 @@ import { AdminAuditLogsTab } from '../components/admin/AdminAuditLogsTab';
 import { AdminSportsTab } from '../components/admin/AdminSportsTab';
 import { AdminFinanceTab } from '../components/admin/AdminFinanceTab';
 import { AdminEventsTab } from '../components/admin/AdminEventsTab';
+import { useTableFilter } from '../hooks/useTableFilter';
+import { TableToolbar } from '../components/ui/TableToolbar';
+import { PaginationBar } from '../components/ui/PaginationBar';
 
 const PRESET_SIZES = [
   'PP',
@@ -91,6 +94,44 @@ export function AdminPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
+
+  const ordersTable = useTableFilter<Order>({
+    items: orders,
+    getSearchValues: (o) => [
+      o.code,
+      o.buyerName,
+      o.buyerEmail,
+      o.buyerCpf,
+      o.buyerRa,
+      o.couponCode,
+      ...o.items.flatMap((it) => [it.title, it.variantLabel]),
+    ],
+    filterPredicate: (o, f) => {
+      if (f === 'PAID') return o.status === 'PAID';
+      if (f === 'PENDING') return o.status === 'PENDING';
+      if (f === 'NOT_DELIVERED') return o.status === 'PAID' && !o.delivered;
+      if (f === 'CLOSED') return o.status === 'CANCELED' || o.status === 'EXPIRED' || o.status === 'REFUNDED';
+      return true;
+    },
+    initialPageSize: 10,
+  });
+
+  const productsTable = useTableFilter<Product>({
+    items: products,
+    getSearchValues: (p) => [
+      p.name,
+      p.category,
+      p.description,
+      ...p.variants.map((v) => v.label),
+    ],
+    filterPredicate: (p, f) => {
+      if (f === 'MERCH') return p.type === 'MERCH';
+      if (f === 'INTERMED_PACKAGE') return p.type === 'INTERMED_PACKAGE';
+      if (f === 'INACTIVE') return !p.active;
+      return true;
+    },
+    initialPageSize: 10,
+  });
 
   useEffect(() => {
     if (!message) return;
@@ -852,20 +893,37 @@ export function AdminPage() {
       ) : loading ? (
         <div className="mt-8 h-64 animate-pulse rounded-2xl bg-slate-200" />
       ) : tab === 'orders' ? (
-        <div className="mt-6 overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-          <table className="min-w-full divide-y divide-slate-200 text-sm">
-            <thead className="bg-slate-50 text-left text-xs font-bold uppercase text-slate-500">
-              <tr>
-                <th className="px-4 py-3">Código</th>
-                <th className="px-4 py-3">Aluno</th>
-                <th className="px-4 py-3">Itens</th>
-                <th className="px-4 py-3">Total</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">Entrega / Kit</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {orders.map((order) => (
+        <div className="mt-6 space-y-4">
+          <TableToolbar
+            query={ordersTable.query}
+            onQueryChange={ordersTable.setQuery}
+            placeholder="Buscar pedido por código, nome, e-mail, CPF, RA, cupom ou produto..."
+            totalFiltered={ordersTable.totalFiltered}
+            totalItems={orders.length}
+            filterValue={ordersTable.filterValue}
+            onFilterChange={ordersTable.setFilterValue}
+            filterOptions={[
+              { value: 'ALL', label: 'Todos' },
+              { value: 'PAID', label: 'Pagos' },
+              { value: 'PENDING', label: 'Aguardando Pagamento' },
+              { value: 'NOT_DELIVERED', label: 'Pendente Entrega' },
+              { value: 'CLOSED', label: 'Expirados / Cancelados' },
+            ]}
+          />
+          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <table className="min-w-full divide-y divide-slate-200 text-sm">
+              <thead className="bg-slate-50 text-left text-xs font-bold uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Código</th>
+                  <th className="px-4 py-3">Aluno</th>
+                  <th className="px-4 py-3">Itens</th>
+                  <th className="px-4 py-3">Total</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Entrega / Kit</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {ordersTable.paginatedItems.map((order) => (
                 <tr key={order.id} className="hover:bg-slate-50">
                   <td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-bold text-ink-primary">
                     {order.code}
@@ -913,15 +971,26 @@ export function AdminPage() {
                   </td>
                 </tr>
               ))}
-              {orders.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
-                    Nenhum pedido registrado ainda.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                {ordersTable.paginatedItems.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
+                      Nenhum pedido encontrado para os filtros aplicados.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+            <PaginationBar
+              page={ordersTable.page}
+              totalPages={ordersTable.totalPages}
+              pageSize={ordersTable.pageSize}
+              totalFiltered={ordersTable.totalFiltered}
+              startItem={ordersTable.startItem}
+              endItem={ordersTable.endItem}
+              onPageChange={ordersTable.setPage}
+              onPageSizeChange={ordersTable.setPageSize}
+            />
+          </div>
         </div>
       ) : (
         <div className="mt-6 space-y-6">
@@ -1368,7 +1437,23 @@ export function AdminPage() {
             </form>
           )}
 
-          {products.map((product) => {
+          <TableToolbar
+            query={productsTable.query}
+            onQueryChange={productsTable.setQuery}
+            placeholder="Buscar produto por nome, categoria, cor ou tamanho..."
+            totalFiltered={productsTable.totalFiltered}
+            totalItems={products.length}
+            filterValue={productsTable.filterValue}
+            onFilterChange={productsTable.setFilterValue}
+            filterOptions={[
+              { value: 'ALL', label: 'Todos' },
+              { value: 'MERCH', label: 'Loja / Vestuário' },
+              { value: 'INTERMED_PACKAGE', label: 'Pacotes Intermed' },
+              { value: 'INACTIVE', label: 'Ocultos' },
+            ]}
+          />
+
+          {productsTable.paginatedItems.map((product) => {
             const addDraft = newVariantByProduct[product.id] || {
               color: '',
               size: '',
@@ -1792,6 +1877,25 @@ export function AdminPage() {
               </div>
             );
           })}
+
+          {productsTable.paginatedItems.length === 0 && (
+            <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-ink-muted">
+              Nenhum produto encontrado para esta busca.
+            </div>
+          )}
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <PaginationBar
+              page={productsTable.page}
+              totalPages={productsTable.totalPages}
+              pageSize={productsTable.pageSize}
+              totalFiltered={productsTable.totalFiltered}
+              startItem={productsTable.startItem}
+              endItem={productsTable.endItem}
+              onPageChange={productsTable.setPage}
+              onPageSizeChange={productsTable.setPageSize}
+            />
+          </div>
         </div>
       )}
       </div>

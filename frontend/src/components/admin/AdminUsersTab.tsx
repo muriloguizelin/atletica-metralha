@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Crown, Save, Search, ShieldCheck, UserCheck, X } from 'lucide-react';
+import { Crown, Save, ShieldCheck, UserCheck, X } from 'lucide-react';
 import { apiFetch, formatDateTime } from '../../lib/api';
 import { AdminPlan, AdminUser, BoardPermission, BoardRole } from '../../types';
+import { useTableFilter } from '../../hooks/useTableFilter';
+import { TableToolbar } from '../ui/TableToolbar';
+import { PaginationBar } from '../ui/PaginationBar';
 
 const BOARD_ROLE_OPTIONS: {
   value: BoardRole | '';
@@ -69,8 +72,26 @@ export const BOARD_ROLE_LABEL: Record<string, string> = {
 export function AdminUsersTab({ onNotify }: { onNotify: (msg: string) => void }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [plans, setPlans] = useState<AdminPlan[]>([]);
-  const [query, setQuery] = useState('');
   const [selectedPlanByUser, setSelectedPlanByUser] = useState<Record<number, number>>({});
+
+  const usersTable = useTableFilter<AdminUser>({
+    items: users,
+    getSearchValues: (u) => [
+      u.name,
+      u.email,
+      u.ra,
+      u.cpf,
+      u.boardRole ? BOARD_ROLE_LABEL[u.boardRole] || u.boardRole : 'Aluno',
+      u.activePlanName,
+    ],
+    filterPredicate: (u, f) => {
+      if (f === 'BOARD') return u.role === 'ADMIN';
+      if (f === 'MEMBERS') return u.activeMember;
+      if (f === 'STUDENTS') return u.role === 'STUDENT';
+      return true;
+    },
+    initialPageSize: 10,
+  });
 
   // Modal/drawer de edição de cargo e permissões
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
@@ -157,43 +178,36 @@ export function AdminUsersTab({ onNotify }: { onNotify: (msg: string) => void })
     }
   };
 
-  const filtered = users.filter((u) => {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      u.name.toLowerCase().includes(q) ||
-      u.email.toLowerCase().includes(q) ||
-      (u.ra || '').toLowerCase().includes(q) ||
-      (u.cpf || '').toLowerCase().includes(q) ||
-      (u.boardRole || '').toLowerCase().includes(q)
-    );
-  });
-
   const isExecutiveDraft =
     draftRole === 'PRESIDENTE' || draftRole === 'VICE_PRESIDENTE' || draftRole === 'SECRETARIO';
 
   return (
     <div className="mt-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-heading text-2xl font-extrabold uppercase text-ink-primary">
-            Diretoria, Cargos e Sócios ({users.length})
-          </h2>
-          <p className="text-xs text-ink-muted">
-            Presidente, Vice-Presidente e Secretário têm acesso total e definem o que Financeiro,
-            Esportes e Eventos podem acessar.
-          </p>
-        </div>
-        <div className="relative w-full max-w-xs">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-          <input
-            placeholder="Buscar nome, e-mail, cargo ou RA..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm"
-          />
-        </div>
+      <div>
+        <h2 className="font-heading text-2xl font-extrabold uppercase text-ink-primary">
+          Diretoria, Cargos e Sócios ({users.length})
+        </h2>
+        <p className="text-xs text-ink-muted">
+          Presidente, Vice-Presidente e Secretário têm acesso total e definem o que Financeiro,
+          Esportes e Eventos podem acessar.
+        </p>
       </div>
+
+      <TableToolbar
+        query={usersTable.query}
+        onQueryChange={usersTable.setQuery}
+        placeholder="Buscar usuário por nome, e-mail, CPF, RA, cargo ou plano..."
+        totalFiltered={usersTable.totalFiltered}
+        totalItems={users.length}
+        filterValue={usersTable.filterValue}
+        onFilterChange={usersTable.setFilterValue}
+        filterOptions={[
+          { value: 'ALL', label: 'Todos' },
+          { value: 'BOARD', label: 'Diretoria' },
+          { value: 'MEMBERS', label: 'Sócios Ativos' },
+          { value: 'STUDENTS', label: 'Alunos' },
+        ]}
+      />
 
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
         <table className="min-w-full divide-y divide-slate-200 text-sm">
@@ -207,7 +221,7 @@ export function AdminUsersTab({ onNotify }: { onNotify: (msg: string) => void })
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {filtered.map((u) => {
+            {usersTable.paginatedItems.map((u) => {
               const roleLabel = u.boardRole
                 ? BOARD_ROLE_LABEL[u.boardRole] || u.boardRole
                 : u.role === 'ADMIN'
@@ -299,8 +313,25 @@ export function AdminUsersTab({ onNotify }: { onNotify: (msg: string) => void })
                 </tr>
               );
             })}
+            {usersTable.paginatedItems.length === 0 && (
+              <tr>
+                <td colSpan={5} className="px-4 py-10 text-center text-sm text-ink-muted">
+                  Nenhum usuário encontrado para esta busca.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
+        <PaginationBar
+          page={usersTable.page}
+          totalPages={usersTable.totalPages}
+          pageSize={usersTable.pageSize}
+          totalFiltered={usersTable.totalFiltered}
+          startItem={usersTable.startItem}
+          endItem={usersTable.endItem}
+          onPageChange={usersTable.setPage}
+          onPageSizeChange={usersTable.setPageSize}
+        />
       </div>
 
       {/* Modal de edição de Cargo e Permissões */}

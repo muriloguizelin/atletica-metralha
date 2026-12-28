@@ -97,6 +97,49 @@ public class EventService {
     }
 
     @Transactional
+    public EventResponse updateEvent(AuthenticatedUser actor, Long eventId, CreateEventRequest req) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new ResourceNotFoundException("Evento não encontrado."));
+        event.setTitle(req.title().trim());
+        event.setDescription(trimOrNull(req.description()));
+        event.setVenue(req.venue().trim());
+        event.setEventDate(req.eventDate());
+        if (req.bannerUrl() != null && !req.bannerUrl().isBlank()) {
+            event.setBannerUrl(req.bannerUrl().trim());
+        }
+        if (req.active() != null) {
+            event.setActive(req.active());
+        }
+        Event saved = eventRepository.save(event);
+        auditLogService.record(actor, "EVENT_UPDATED", "Event", String.valueOf(saved.getId()), "Evento atualizado: " + saved.getTitle());
+        return toEventResponse(saved);
+    }
+
+    @Transactional
+    public EventResponse updateBatch(AuthenticatedUser actor, Long batchId, CreateBatchRequest req) {
+        EventBatch batch = batchRepository.findById(batchId)
+                .orElseThrow(() -> new ResourceNotFoundException("Lote não encontrado."));
+        if (req.quantityTotal() < batch.getQuantitySold()) {
+            throw new BusinessException(
+                    "A quantidade total não pode ser menor que o total já vendido (" + batch.getQuantitySold() + ").",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+        batch.setName(req.name().trim());
+        batch.setBatchOrder(req.batchOrder());
+        batch.setPriceCents(req.priceCents());
+        batch.setMemberPriceCents(req.memberPriceCents());
+        batch.setQuantityTotal(req.quantityTotal());
+        boolean isCombo = Boolean.TRUE.equals(req.combo());
+        batch.setCombo(isCombo);
+        batch.setComboSize(isCombo ? (req.comboSize() != null ? req.comboSize() : 2) : 1);
+        batchRepository.save(batch);
+        auditLogService.record(actor, "EVENT_BATCH_UPDATED", "EventBatch", String.valueOf(batch.getId()),
+                "Lote \"" + batch.getName() + "\" atualizado no evento " + batch.getEvent().getTitle());
+        return toEventResponse(batch.getEvent());
+    }
+
+    @Transactional
     public EventResponse addBatch(AuthenticatedUser actor, Long eventId, CreateBatchRequest req) {
         Event event = eventRepository.findById(eventId)
                 .orElseThrow(() -> new ResourceNotFoundException("Evento não encontrado."));
