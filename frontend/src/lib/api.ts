@@ -14,9 +14,11 @@ export function setStoredToken(token: string | null) {
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  fieldErrors?: Record<string, string>;
+  constructor(message: string, status: number, fieldErrors?: Record<string, string>) {
     super(message);
     this.status = status;
+    this.fieldErrors = fieldErrors;
   }
 }
 
@@ -38,8 +40,12 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
 
   if (!res.ok) {
     let message = `Erro ${res.status} ao comunicar com o servidor.`;
+    let fieldErrors: Record<string, string> | undefined;
     try {
       const data = await res.json();
+      if (data?.fieldErrors && typeof data.fieldErrors === 'object' && Object.keys(data.fieldErrors).length > 0) {
+        fieldErrors = data.fieldErrors as Record<string, string>;
+      }
       if (data?.message) message = data.message;
       else if (data?.errors) {
         const firstErr = Object.values(data.errors)[0];
@@ -48,7 +54,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
     } catch {
       // ignore json parse error
     }
-    throw new ApiError(message, res.status);
+    throw new ApiError(message, res.status, fieldErrors);
   }
 
   if (res.status === 204) {

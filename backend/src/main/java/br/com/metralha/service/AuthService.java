@@ -14,6 +14,7 @@ import br.com.metralha.exception.ResourceNotFoundException;
 import br.com.metralha.repository.MembershipRepository;
 import br.com.metralha.repository.UserRepository;
 import br.com.metralha.security.JwtService;
+import br.com.metralha.util.ValidationUtils;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -52,13 +53,16 @@ public class AuthService {
             throw new BusinessException("Já existe uma conta cadastrada com este e-mail.", HttpStatus.CONFLICT);
         }
 
+        String formattedCpf = ValidationUtils.validateAndFormatCpf(request.cpf(), true);
+        String formattedPhone = ValidationUtils.validateAndFormatPhone(request.phone(), true);
+
         User user = new User();
-        user.setName(request.name().trim());
+        user.setName(normalizeWhitespace(request.name()));
         user.setEmail(normalizedEmail);
         user.setPasswordHash(passwordEncoder.encode(request.password()));
-        user.setCpf(trimToNull(request.cpf()));
+        user.setCpf(formattedCpf);
         user.setRg(trimToNull(request.rg()));
-        user.setPhone(trimToNull(request.phone()));
+        user.setPhone(formattedPhone);
         user.setRa(trimToNull(request.ra()));
         user.setRole(UserRole.STUDENT);
 
@@ -91,12 +95,16 @@ public class AuthService {
     public UserProfileResponse updateProfile(Long userId, UpdateProfileRequest request) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("Usuário não encontrado."));
-        user.setName(request.name().trim());
-        user.setCpf(trimToNull(request.cpf()));
+        user.setName(normalizeWhitespace(request.name()));
+        user.setCpf(ValidationUtils.validateAndFormatCpf(request.cpf(), false));
         user.setRg(trimToNull(request.rg()));
-        user.setPhone(trimToNull(request.phone()));
+        user.setPhone(ValidationUtils.validateAndFormatPhone(request.phone(), false));
         user.setRa(trimToNull(request.ra()));
         return buildProfile(userRepository.save(user));
+    }
+
+    private String normalizeWhitespace(String value) {
+        return value.trim().replaceAll("\\s+", " ");
     }
 
     public UserProfileResponse buildProfile(User user) {

@@ -1,5 +1,6 @@
 package br.com.metralha.security;
 
+import br.com.metralha.repository.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.Cookie;
@@ -21,9 +22,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     public static final String AUTH_COOKIE_NAME = "metralha_token";
 
     private final JwtService jwtService;
+    private final UserRepository userRepository;
 
-    public JwtAuthenticationFilter(JwtService jwtService) {
+    public JwtAuthenticationFilter(JwtService jwtService, UserRepository userRepository) {
         this.jwtService = jwtService;
+        this.userRepository = userRepository;
     }
 
     @Override
@@ -34,14 +37,22 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     ) throws ServletException, IOException {
         String token = extractToken(request);
         if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            jwtService.parseToken(token).ifPresent(authUser -> {
-                List<SimpleGrantedAuthority> authorities = List.of(
-                        new SimpleGrantedAuthority("ROLE_" + authUser.role().name())
-                );
-                UsernamePasswordAuthenticationToken authentication =
-                        new UsernamePasswordAuthenticationToken(authUser, null, authorities);
-                SecurityContextHolder.getContext().setAuthentication(authentication);
-            });
+            jwtService.parseToken(token).ifPresent(tokenUser ->
+                    userRepository.findById(tokenUser.id()).ifPresent(liveUser -> {
+                        AuthenticatedUser authUser = new AuthenticatedUser(
+                                liveUser.getId(),
+                                liveUser.getEmail(),
+                                liveUser.getName(),
+                                liveUser.getRole()
+                        );
+                        List<SimpleGrantedAuthority> authorities = List.of(
+                                new SimpleGrantedAuthority("ROLE_" + liveUser.getRole().name())
+                        );
+                        UsernamePasswordAuthenticationToken authentication =
+                                new UsernamePasswordAuthenticationToken(authUser, null, authorities);
+                        SecurityContextHolder.getContext().setAuthentication(authentication);
+                    })
+            );
         }
         filterChain.doFilter(request, response);
     }
