@@ -33,8 +33,13 @@ export function MembershipPage() {
     }
     setSubscribingId(planId);
     try {
+      const idemKey =
+        typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? `mem-${planId}-${crypto.randomUUID()}`
+          : `mem-${planId}-${Date.now()}`;
       const order = await apiFetch<Order>(`/api/memberships/subscribe/${planId}`, {
         method: 'POST',
+        headers: { 'Idempotency-Key': idemKey },
       });
       if (!order.sandboxPayment && order.checkoutUrl && order.checkoutUrl.startsWith('http')) {
         window.location.href = order.checkoutUrl;

@@ -43,7 +43,7 @@ export const DEFAULT_SITE_SETTINGS: SiteSettingsMap = {
   membership_subtitle:
     'Apoie as modalidades da Medicina UFMT e desbloqueie preços exclusivos na loja e nos lotes do Intermed automaticamente na sua conta.',
   footer_about:
-    'Associação Atlética Acadêmica Pedro Henrique Krauss — Faculdade de Medicina da UFMT. Tradição, esporte universitário e raça dentro e fora das quadras.',
+    'Associação Atlética Acadêmica Paulo Henrique Kohatsu — Faculdade de Medicina da UFMT. Tradição, esporte universitário e raça dentro e fora das quadras.',
   footer_payment_note:
     'Pagamentos seguros com Pix instantâneo e cartão de crédito, reserva automática de estoque em tempo real e confirmação via webhook.',
   contact_instagram: '@atleticametralha',

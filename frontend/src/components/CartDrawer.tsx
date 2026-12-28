@@ -16,6 +16,21 @@ export function CartDrawer() {
   const [appliedCoupon, setAppliedCoupon] = useState<CouponValidation | null>(null);
   const [couponLoading, setCouponLoading] = useState(false);
   const [couponError, setCouponError] = useState<string | null>(null);
+  const [checkoutIdemKey, setCheckoutIdemKey] = useState<string>(() =>
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `ord-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  );
+
+  // Gera nova chave de idempotência quando os itens ou o cupom mudam
+  const cartSignature = `${items.map((i) => `${i.key}:${i.quantity}`).join('|')}|${appliedCoupon?.code || ''}`;
+  useEffect(() => {
+    setCheckoutIdemKey(
+      typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `ord-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    );
+  }, [cartSignature]);
 
   const isMember = Boolean(user?.activeMember);
   const regularTotal = items.reduce((sum, i) => sum + i.priceCents * i.quantity, 0);
@@ -80,6 +95,7 @@ export function CartDrawer() {
     try {
       const order = await apiFetch<Order>('/api/orders', {
         method: 'POST',
+        headers: { 'Idempotency-Key': checkoutIdemKey },
         body: JSON.stringify({
           items: items.map((item) => ({
             itemType: item.itemType,

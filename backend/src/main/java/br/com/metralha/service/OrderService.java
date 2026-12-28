@@ -7,6 +7,7 @@ import br.com.metralha.domain.entity.OrderItem;
 import br.com.metralha.domain.entity.Payment;
 import br.com.metralha.domain.entity.ProductVariant;
 import br.com.metralha.domain.entity.User;
+import br.com.metralha.domain.entity.WebhookEventRecord;
 import br.com.metralha.domain.enums.OrderItemType;
 import br.com.metralha.domain.enums.OrderStatus;
 import br.com.metralha.dto.OrderDtos.CreateOrderItemRequest;
@@ -21,6 +22,7 @@ import br.com.metralha.repository.OrderRepository;
 import br.com.metralha.repository.PaymentRepository;
 import br.com.metralha.repository.ProductVariantRepository;
 import br.com.metralha.repository.UserRepository;
+import br.com.metralha.repository.WebhookEventRecordRepository;
 import br.com.metralha.service.PagBankService.CheckoutResult;
 import br.com.metralha.service.PagBankService.WebhookEvent;
 import org.slf4j.Logger;
@@ -45,6 +47,7 @@ public class OrderService {
     private final MembershipPlanRepository planRepository;
     private final UserRepository userRepository;
     private final PaymentRepository paymentRepository;
+    private final WebhookEventRecordRepository webhookEventRecordRepository;
     private final MembershipService membershipService;
     private final PagBankService pagBankService;
     private final CouponService couponService;
@@ -56,6 +59,7 @@ public class OrderService {
             MembershipPlanRepository planRepository,
             UserRepository userRepository,
             PaymentRepository paymentRepository,
+            WebhookEventRecordRepository webhookEventRecordRepository,
             MembershipService membershipService,
             PagBankService pagBankService,
             CouponService couponService,
@@ -66,6 +70,7 @@ public class OrderService {
         this.planRepository = planRepository;
         this.userRepository = userRepository;
         this.paymentRepository = paymentRepository;
+        this.webhookEventRecordRepository = webhookEventRecordRepository;
         this.membershipService = membershipService;
         this.pagBankService = pagBankService;
         this.couponService = couponService;
@@ -195,10 +200,26 @@ public class OrderService {
             log.warn("Webhook PagBank ignorado: pagamento {} sem reference_id", event.providerPaymentId());
             return;
         }
+
+        String normalizedStatus = event.status() != null ? event.status().trim().toUpperCase() : "UNKNOWN";
+        String eventKey = (event.providerPaymentId() != null ? event.providerPaymentId() : event.referenceId())
+                + ":" + normalizedStatus;
+        if (webhookEventRecordRepository.existsByProviderAndEventKey("PAGBANK", eventKey)) {
+            log.info("Webhook PagBank duplicado ignorado (idempotência): {}", eventKey);
+            return;
+        }
+
         Order order = orderRepository.findByCodeForUpdate(event.referenceId())
                 .orElseThrow(() -> new ResourceNotFoundException("Pedido referenciado não encontrado: " + event.referenceId()));
 
-        applyPaymentStatus(order, event.providerPaymentId(), event.status(), event.rawPayload());
+        applyPaymentStatus(order, event.providerPaymentId(), normalizedStatus, event.rawPayload());
+
+        WebhookEventRecord record = new WebhookEventRecord();
+        record.setProvider("PAGBANK");
+        record.setEventKey(eventKey);
+        record.setOrderCode(order.getCode());
+        record.setStatus(normalizedStatus);
+        webhookEventRecordRepository.save(record);
     }
 
     @Transactional
