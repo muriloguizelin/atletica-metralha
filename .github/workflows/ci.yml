@@ -54,3 +54,23 @@ jobs:
 
       - name: Build de produção (tsc && vite build)
         run: npm run build
+
+  deploy:
+    name: Deploy automático na VPS (Hostinger)
+    needs: [backend-test, frontend-build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Atualizar código e containers via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: 22
+          script_stop: true
+          script: |
+            cd /opt/metralha
+            git pull origin main
+            docker compose up -d --build
+            docker compose ps
