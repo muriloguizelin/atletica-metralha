@@ -39,6 +39,8 @@ services:
       PAGBANK_WEBHOOK_SECRET: ${PAGBANK_WEBHOOK_SECRET:-}
       PAGBANK_WEBHOOK_URL: ${PAGBANK_WEBHOOK_URL:-}
       PAGBANK_SANDBOX_FALLBACK: ${PAGBANK_SANDBOX_FALLBACK:-true}
+      APP_ADMIN_EMAIL: ${APP_ADMIN_EMAIL:-admin@admin.com}
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-Mtr#9xK2!vQ7pL4@wZ8n}
       APP_UPLOAD_DIR: /app/uploads
     volumes:
       - metralha_uploads:/app/uploads

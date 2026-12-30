@@ -323,34 +323,6 @@ export function AuthPage() {
               {loading ? 'Aguarde...' : mode === 'login' ? 'Entrar' : 'Criar minha conta'}
             </button>
           </form>
-
-          {mode === 'login' && (
-            <div className="mt-6 rounded-xl border border-line-subtle bg-canvas p-3.5 text-xs text-ink-secondary">
-              <p className="font-bold text-ink-primary">Contas de teste pré-carregadas:</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail('aluno@ufmt.br');
-                    setPassword('Aluno@2026');
-                  }}
-                  className="rounded-md border border-line-input bg-surface px-2.5 py-1 font-semibold text-ink-primary transition-[transform,border-color] duration-150 ease-out hover:border-ink-primary enabled:active:scale-[0.96]"
-                >
-                  Preencher Aluno
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEmail('diretoria@atleticametralha.com.br');
-                    setPassword('Metralha@2026');
-                  }}
-                  className="rounded-md border border-line-input bg-surface px-2.5 py-1 font-semibold text-ink-primary transition-[transform,border-color] duration-150 ease-out hover:border-accent-solid enabled:active:scale-[0.96]"
-                >
-                  Preencher Diretoria (Admin)
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>

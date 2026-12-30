@@ -95,7 +95,7 @@ export function DiretoriaLoginPage() {
             </button>
           </form>
 
-          <div className="mt-5 flex items-center justify-between border-t border-line-subtle pt-4 text-xs">
+          <div className="mt-5 flex items-center justify-center border-t border-line-subtle pt-4 text-xs">
             <Link
               to="/"
               className="inline-flex items-center gap-1 font-semibold text-ink-secondary hover:text-ink-primary"
@@ -103,16 +103,6 @@ export function DiretoriaLoginPage() {
               <ArrowLeft className="h-3.5 w-3.5" />
               Voltar para a Loja Pública
             </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setEmail('diretoria@atleticametralha.com.br');
-                setPassword('Metralha@2026');
-              }}
-              className="font-semibold text-accent-text hover:underline"
-            >
-              Preencher teste
-            </button>
           </div>
         </div>
       </div>
