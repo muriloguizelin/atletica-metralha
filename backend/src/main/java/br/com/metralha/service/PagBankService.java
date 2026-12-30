@@ -141,6 +141,106 @@ public class PagBankService {
         );
     }
 
+    /**
+     * Valida a autenticidade do webhook:
+     * 1) Se x-authenticity-token conferir com SHA-256(secret + "-" + rawBody), aceita direto.
+     * 2) Caso contrário (ex.: notificações de Checkout PagBank sem x-authenticity-token ou diferença de assinatura),
+     *    consulta a própria API do PagBank (GET /orders/{id} ou GET /checkouts/{id}) com o Bearer token
+     *    e usa o estado autoritativo retornado pelo servidor do PagBank.
+     */
+    public WebhookEvent verifyAndParseWebhook(String authenticityToken, String rawBody) {
+        if (isValidWebhookSignature(authenticityToken, rawBody)) {
+            return parseWebhookPayload(rawBody);
+        }
+
+        if (!isLiveConfigured()) {
+            throw new BusinessException("Assinatura do webhook PagBank inválida.", HttpStatus.UNAUTHORIZED);
+        }
+
+        WebhookEvent unverified = parseWebhookPayload(rawBody);
+        String resourceId = extractTopLevelId(rawBody);
+        if (resourceId == null || resourceId.isBlank()) {
+            log.warn("Webhook PagBank sem assinatura válida e sem id consultável (header presente: {})",
+                    authenticityToken != null && !authenticityToken.isBlank());
+            throw new BusinessException("Assinatura do webhook PagBank inválida.", HttpStatus.UNAUTHORIZED);
+        }
+
+        try {
+            String path;
+            if (resourceId.startsWith("ORDE_")) {
+                path = "/orders/" + resourceId;
+            } else if (resourceId.startsWith("CHEC_")) {
+                path = "/checkouts/" + resourceId;
+            } else if (resourceId.startsWith("CHAR_")) {
+                path = "/charges/" + resourceId;
+            } else {
+                log.warn("Webhook PagBank com id não suportado para verificação ativa: {}", resourceId);
+                throw new BusinessException("Assinatura do webhook PagBank inválida.", HttpStatus.UNAUTHORIZED);
+            }
+
+            String verifiedJson = restClient.get()
+                    .uri(path)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + appProperties.pagbank().token())
+                    .retrieve()
+                    .body(String.class);
+
+            if (verifiedJson == null || verifiedJson.isBlank()) {
+                throw new BusinessException("Não foi possível confirmar a transação no PagBank.", HttpStatus.UNAUTHORIZED);
+            }
+
+            // Se for CHECKOUT e contiver orders[0].id, consulta o pedido para obter o status da cobrança (PAID)
+            if (resourceId.startsWith("CHEC_")) {
+                String linkedOrderId = extractFirstOrderIdFromCheckout(verifiedJson);
+                if (linkedOrderId != null && linkedOrderId.startsWith("ORDE_")) {
+                    String orderJson = restClient.get()
+                            .uri("/orders/" + linkedOrderId)
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + appProperties.pagbank().token())
+                            .retrieve()
+                            .body(String.class);
+                    if (orderJson != null && !orderJson.isBlank()) {
+                        verifiedJson = orderJson;
+                    }
+                }
+            }
+
+            WebhookEvent verified = parseWebhookPayload(verifiedJson);
+            log.info("Webhook PagBank verificado via consulta ativa em {} -> ref={}, status={}",
+                    path,
+                    verified != null ? verified.referenceId() : (unverified != null ? unverified.referenceId() : null),
+                    verified != null ? verified.status() : null);
+            return verified;
+        } catch (BusinessException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            log.warn("Falha ao verificar webhook PagBank ({}) via API: {}", resourceId, ex.getMessage());
+            throw new BusinessException("Assinatura do webhook PagBank inválida.", HttpStatus.UNAUTHORIZED);
+        }
+    }
+
+    private String extractTopLevelId(String rawBody) {
+        if (rawBody == null || rawBody.isBlank()) return null;
+        try {
+            Map<String, Object> payload = objectMapper.readValue(rawBody, new TypeReference<>() {});
+            return asString(payload.get("id"));
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private String extractFirstOrderIdFromCheckout(String checkoutJson) {
+        try {
+            Map<String, Object> payload = objectMapper.readValue(checkoutJson, new TypeReference<>() {});
+            Object ordersObj = payload.get("orders");
+            if (ordersObj instanceof List<?> orders && !orders.isEmpty() && orders.get(0) instanceof Map<?, ?> first) {
+                return asString(first.get("id"));
+            }
+            return null;
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
     @SuppressWarnings("unchecked")
     public WebhookEvent parseWebhookPayload(String rawBody) {
         if (rawBody == null || rawBody.isBlank()) {
