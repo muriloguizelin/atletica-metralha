@@ -33,7 +33,7 @@ services:
       APP_JWT_SECRET: ${APP_JWT_SECRET:-change-this-256-bit-secret-key-for-metralha-ufmt-production-2026}
       APP_JWT_EXPIRATION_MS: ${APP_JWT_EXPIRATION_MS:-86400000}
       APP_FRONTEND_URL: ${APP_FRONTEND_URL:-http://localhost:3000}
-      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173,https://www.atleticametralha.com.br,https://atleticametralha.com.br}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://localhost:5173,http://200.141.27.152:3000,https://www.atleticametralha.com.br,https://atleticametralha.com.br}
       PAGBANK_API_URL: ${PAGBANK_API_URL:-https://sandbox.api.pagseguro.com}
       PAGBANK_TOKEN: ${PAGBANK_TOKEN:-}
       PAGBANK_WEBHOOK_SECRET: ${PAGBANK_WEBHOOK_SECRET:-}
