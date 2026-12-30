@@ -73,6 +73,12 @@ public class AdminFinanceController {
         return financeService.getReceivablesOverview();
     }
 
+    @GetMapping("/installment-plans")
+    public List<InstallmentPlanResponse> listInstallmentPlans(@AuthenticationPrincipal AuthenticatedUser actor) {
+        boardAccessService.requirePermission(actor, BoardPermission.FINANCE);
+        return financeService.listAllInstallmentPlans();
+    }
+
     @PostMapping("/installments")
     @ResponseStatus(HttpStatus.CREATED)
     public InstallmentPlanResponse createInstallmentPlan(
@@ -81,6 +87,16 @@ public class AdminFinanceController {
     ) {
         boardAccessService.requirePermission(actor, BoardPermission.FINANCE);
         return financeService.createInstallmentPlan(actor, body);
+    }
+
+    @PostMapping("/installment-links")
+    @ResponseStatus(HttpStatus.CREATED)
+    public InstallmentPlanResponse createInstallmentLink(
+            @AuthenticationPrincipal AuthenticatedUser actor,
+            @Valid @RequestBody CreateInstallmentLinkRequest body
+    ) {
+        boardAccessService.requirePermission(actor, BoardPermission.FINANCE);
+        return financeService.createInstallmentLink(actor, body);
     }
 
     @PostMapping("/installments/{installmentId}/review")

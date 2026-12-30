@@ -2,10 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Check,
   Clock,
+  Copy,
   CreditCard,
   Download,
+  ExternalLink,
   FileText,
   Landmark,
+  Link2,
+  MessageCircle,
   Plus,
   Printer,
   Receipt,
@@ -20,6 +24,7 @@ import {
   CashEntryType,
   CostCenter,
   InstallmentItem,
+  InstallmentPlan,
   InstallmentStatus,
   PaymentMethod,
   PosShift,
@@ -66,6 +71,7 @@ export function AdminFinanceTab({ onNotify }: Props) {
   const [subTab, setSubTab] = useState<FinanceSubTab>('cashbook');
   const [cashbook, setCashbook] = useState<CashbookSummary | null>(null);
   const [receivables, setReceivables] = useState<ReceivablesOverview | null>(null);
+  const [installmentPlans, setInstallmentPlans] = useState<InstallmentPlan[]>([]);
   const [shifts, setShifts] = useState<PosShift[]>([]);
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -81,14 +87,19 @@ export function AdminFinanceTab({ onNotify }: Props) {
   const [description, setDescription] = useState('');
   const [entryDate, setEntryDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [savingEntry, setSavingEntry] = useState(false);
+  const [showNewEntryModal, setShowNewEntryModal] = useState(false);
 
-  // Novo parcelamento Pix
+  // Novo parcelamento Pix (link auto-preenchível ou direto para aluno logado)
+  const [planMode, setPlanMode] = useState<'link' | 'direct'>('link');
   const [planUserId, setPlanUserId] = useState('');
   const [planTitle, setPlanTitle] = useState('');
+  const [planDescription, setPlanDescription] = useState('');
   const [planTotalReais, setPlanTotalReais] = useState('');
   const [planCount, setPlanCount] = useState('3');
   const [planFirstDue, setPlanFirstDue] = useState(() => new Date().toISOString().slice(0, 10));
+  const [planMaxDue, setPlanMaxDue] = useState('');
   const [savingPlan, setSavingPlan] = useState(false);
+  const [lastCreatedLink, setLastCreatedLink] = useState<InstallmentPlan | null>(null);
 
   // Baixa parcial/manual
   const [payingInst, setPayingInst] = useState<InstallmentItem | null>(null);
@@ -151,13 +162,15 @@ export function AdminFinanceTab({ onNotify }: Props) {
     if (!silent) setLoading(true);
     try {
       const qs = filterCenter ? `?costCenter=${filterCenter}` : '';
-      const [cb, rec, sh] = await Promise.all([
+      const [cb, rec, plans, sh] = await Promise.all([
         apiFetch<CashbookSummary>(`/api/admin/finance/cashbook${qs}`),
         apiFetch<ReceivablesOverview>('/api/admin/finance/receivables'),
+        apiFetch<InstallmentPlan[]>('/api/admin/finance/installment-plans'),
         apiFetch<PosShift[]>('/api/admin/finance/pos/shifts'),
       ]);
       setCashbook(cb);
       setReceivables(rec);
+      setInstallmentPlans(plans);
       setShifts(sh);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao carregar módulo financeiro.');
@@ -201,6 +214,7 @@ export function AdminFinanceTab({ onNotify }: Props) {
       setGrossReais('');
       setFeeReais('0.00');
       setDescription('');
+      setShowNewEntryModal(false);
       onNotify('Lançamento registrado no Livro-Caixa!');
       await loadAll(true);
     } catch (err) {
@@ -229,28 +243,78 @@ export function AdminFinanceTab({ onNotify }: Props) {
     URL.revokeObjectURL(url);
   };
 
+  const buildPublicLink = (token: string | null) =>
+    token ? `${window.location.origin}/parcelamento/${token}` : '';
+
+  const copyInstallmentLink = async (token: string | null) => {
+    const url = buildPublicLink(token);
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      onNotify('Link de parcelamento copiado!');
+    } catch {
+      onNotify(`Copie o link: ${url}`);
+    }
+  };
+
+  const whatsappInstallmentLink = (plan: InstallmentPlan) => {
+    const url = buildPublicLink(plan.publicToken);
+    const msg =
+      plan.setupStatus === 'PENDING_SETUP'
+        ? `Oi! Seu parcelamento "${plan.title}" em ${plan.installmentsCount}x (${formatBRL(plan.totalCents)}) está liberado. Preencha seu nome completo e escolha as datas aqui: ${url}`
+        : `Oi, ${plan.userName.split(' ')[0]}! Acompanhe suas parcelas de "${plan.title}" e envie os comprovantes Pix por aqui: ${url}`;
+    const digits = (plan.userPhone || '').replace(/\D/g, '');
+    const phone = digits.length >= 10 ? (digits.startsWith('55') ? digits : `55${digits}`) : '';
+    return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
+  };
+
   const handleCreatePlan = async (e: React.FormEvent) => {
     e.preventDefault();
     const totalCents = parsePriceToCents(planTotalReais);
-    if (!planUserId || totalCents < 100) {
-      onNotify('Erro: selecione o aluno e informe o valor total.');
+    if (totalCents < 100) {
+      onNotify('Erro: informe o valor total (mínimo R$ 1,00).');
+      return;
+    }
+    if (planMode === 'direct' && !planUserId) {
+      onNotify('Erro: selecione o aluno.');
       return;
     }
     setSavingPlan(true);
     try {
-      await apiFetch('/api/admin/finance/installments', {
-        method: 'POST',
-        body: JSON.stringify({
-          userId: Number(planUserId),
-          title: planTitle,
-          totalCents,
-          installmentsCount: Number(planCount),
-          firstDueDate: planFirstDue,
-        }),
-      });
-      setPlanTitle('');
-      setPlanTotalReais('');
-      onNotify('Parcelamento especial em Pix criado! O aluno já pode enviar os comprovantes em /parcelas.');
+      if (planMode === 'link') {
+        const created = await apiFetch<InstallmentPlan>('/api/admin/finance/installment-links', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: planTitle,
+            description: planDescription || null,
+            totalCents,
+            installmentsCount: Number(planCount),
+            maxDueDate: planMaxDue || null,
+          }),
+        });
+        setLastCreatedLink(created);
+        setPlanTitle('');
+        setPlanDescription('');
+        setPlanTotalReais('');
+        setPlanMaxDue('');
+        onNotify('Link de parcelamento gerado! Envie para a pessoa preencher o nome e escolher as datas.');
+      } else {
+        await apiFetch('/api/admin/finance/installments', {
+          method: 'POST',
+          body: JSON.stringify({
+            userId: Number(planUserId),
+            title: planTitle,
+            description: planDescription || null,
+            totalCents,
+            installmentsCount: Number(planCount),
+            firstDueDate: planFirstDue,
+          }),
+        });
+        setPlanTitle('');
+        setPlanDescription('');
+        setPlanTotalReais('');
+        onNotify('Parcelamento especial em Pix criado! O aluno já pode enviar os comprovantes em /parcelas.');
+      }
       await loadAll(true);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao criar parcelamento.');
@@ -420,241 +484,272 @@ export function AdminFinanceTab({ onNotify }: Props) {
   const posCartTotal = posCart.reduce((acc, item) => acc + item.unitPriceCents * item.quantity, 0);
 
   return (
-    <div className="mt-6 space-y-6">
+    <div className="space-y-5">
+      {/* Navegação enxuta das 4 sub-áreas */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <Landmark className="h-5 w-5 text-emerald-600" />
-            <h2 className="font-heading text-2xl font-extrabold uppercase text-ink-primary">
-              Financeiro, Parcelamento Pix e PDV
-            </h2>
-          </div>
-          <p className="text-xs text-ink-muted">
-            Livro-caixa por centro de custo, contas a receber (aging), conferência de comprovantes Pix e maquininha presencial.
-          </p>
+        <div className="w-full md:hidden">
+          <select
+            aria-label="Área financeira"
+            value={subTab}
+            onChange={(e) => setSubTab(e.target.value as FinanceSubTab)}
+            className="w-full rounded-lg border border-line-input bg-surface px-3 py-2 text-sm font-bold text-ink-primary"
+          >
+            <option value="cashbook">Livro-Caixa</option>
+            <option value="receivables">
+              A Receber ({receivables?.installments.filter((i) => i.status !== 'PAID').length || 0})
+            </option>
+            <option value="installments">
+              Parcelas Pix ({pendingReceipts.length} p/ conferir)
+            </option>
+            <option value="pos">PDV & Turnos ({openShift ? 'Aberto' : 'Fechado'})</option>
+          </select>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="hidden flex-wrap gap-1.5 md:flex">
+          {(
+            [
+              { id: 'cashbook', label: 'Livro-Caixa' },
+              {
+                id: 'receivables',
+                label: `A Receber (${receivables?.installments.filter((i) => i.status !== 'PAID').length || 0})`,
+              },
+              {
+                id: 'installments',
+                label: `Parcelas Pix${pendingReceipts.length ? ` (${pendingReceipts.length})` : ''}`,
+              },
+              {
+                id: 'pos',
+                label: `PDV (${openShift ? 'Aberto' : 'Fechado'})`,
+              },
+            ] as const
+          ).map((item) => {
+            const active = subTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSubTab(item.id)}
+                className={`rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+                  active
+                    ? 'bg-accent-solid text-ink-inverse'
+                    : 'border border-line-subtle bg-surface text-ink-secondary hover:bg-subtle hover:text-ink-primary'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {subTab === 'cashbook' && (
+            <button
+              type="button"
+              onClick={() => setShowNewEntryModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+            >
+              <Plus className="h-4 w-4" />
+              Novo lançamento
+            </button>
+          )}
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold uppercase text-ink-primary hover:bg-subtle"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line-input bg-surface px-3 py-2 text-xs font-bold text-ink-primary hover:bg-subtle"
           >
-            <Download className="h-3.5 w-3.5 text-accent-text" />
-            Exportar CSV
+            <Download className="h-3.5 w-3.5 text-ink-secondary" />
+            CSV
           </button>
           <button
             type="button"
             onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold uppercase text-ink-primary hover:bg-subtle"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-line-input bg-surface px-3 py-2 text-xs font-bold text-ink-primary hover:bg-subtle"
           >
             <Printer className="h-3.5 w-3.5 text-ink-secondary" />
-            Imprimir / PDF
+            Imprimir
           </button>
         </div>
       </div>
 
-      {/* Sub-abas */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-        {(
-          [
-            { id: 'cashbook', label: 'Livro-Caixa & Conciliação', icon: Landmark },
-            {
-              id: 'receivables',
-              label: `Contas a Receber & Aging (${receivables?.installments.filter((i) => i.status !== 'PAID').length || 0})`,
-              icon: Clock,
-            },
-            {
-              id: 'installments',
-              label: `Parcelamento Pix (${pendingReceipts.length} p/ conferir)`,
-              icon: Receipt,
-            },
-            {
-              id: 'pos',
-              label: `PDV & Turnos (${openShift ? 'Turno Aberto' : 'Fechado'})`,
-              icon: Store,
-            },
-          ] as const
-        ).map((item) => {
-          const active = subTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setSubTab(item.id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-bold uppercase transition ${
-                active
-                  ? 'border-emerald-600 bg-emerald-600 text-white'
-                  : 'border-slate-300 bg-white text-slate-600 hover:border-emerald-600'
-              }`}
-            >
-              {active ? '✓ ' : ''}
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* 1. LIVRO-CAIXA */}
+      {/* 1. LIVRO-CAIXA (limpo: 3 KPIs + filtro centro de custo compacto + tabela direto) */}
       {subTab === 'cashbook' && cashbook && (
-        <div className="space-y-5">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-slate-200 bg-surface p-4 shadow-sm">
-              <p className="text-xs font-bold uppercase text-ink-muted">Saldo em Caixa</p>
-              <p className="font-heading mt-1 text-3xl font-extrabold text-ink-primary">
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-3">
+            <div className="rounded-xl border border-line-subtle bg-surface p-4">
+              <p className="text-xs font-semibold text-ink-muted">Saldo em caixa</p>
+              <p className="font-heading mt-1 text-xl font-extrabold tabular-nums text-ink-primary sm:text-3xl">
                 {formatBRL(cashbook.balanceCents)}
               </p>
+              {cashbook.totalFeesCents > 0 && (
+                <p className="mt-0.5 text-[11px] text-ink-muted">
+                  Taxas: {formatBRL(cashbook.totalFeesCents)}
+                </p>
+              )}
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-surface p-4 shadow-sm">
-              <p className="text-xs font-bold uppercase text-ink-muted">Entradas (Líquido)</p>
-              <p className="font-heading mt-1 text-3xl font-extrabold text-emerald-700">
+            <div className="rounded-xl border border-line-subtle bg-surface p-4">
+              <p className="text-xs font-semibold text-ink-muted">Entradas</p>
+              <p className="font-heading mt-1 text-xl font-extrabold tabular-nums text-status-success-text sm:text-3xl">
                 {formatBRL(cashbook.totalIncomeNetCents)}
               </p>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-surface p-4 shadow-sm">
-              <p className="text-xs font-bold uppercase text-ink-muted">Saídas</p>
-              <p className="font-heading mt-1 text-3xl font-extrabold text-accent-text">
+            <div className="rounded-xl border border-line-subtle bg-surface p-4">
+              <p className="text-xs font-semibold text-ink-muted">Saídas</p>
+              <p className="font-heading mt-1 text-xl font-extrabold tabular-nums text-accent-text sm:text-3xl">
                 {formatBRL(cashbook.totalExpenseNetCents)}
               </p>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-surface p-4 shadow-sm">
-              <p className="text-xs font-bold uppercase text-ink-muted">Taxas (Pix/Cartão)</p>
-              <p className="font-heading mt-1 text-3xl font-extrabold text-ink-secondary">
-                {formatBRL(cashbook.totalFeesCents)}
-              </p>
-            </div>
           </div>
 
-          {/* Centros de custo */}
-          <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-surface p-3.5 shadow-sm">
-            <button
-              type="button"
-              onClick={() => setFilterCenter('')}
-              className={`rounded-lg border px-3 py-1 text-xs font-bold ${
-                filterCenter === ''
-                  ? 'border-emerald-600 bg-emerald-600 text-white'
-                  : 'border-slate-300 bg-white text-slate-600'
-              }`}
+          {/* Filtro compacto de centro de custo (substitui parede de 8 chips) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line-subtle bg-surface px-4 py-2.5">
+            <label className="text-xs font-bold text-ink-secondary" htmlFor="cashbook-center">
+              Centro de custo
+            </label>
+            <select
+              id="cashbook-center"
+              value={filterCenter}
+              onChange={(e) => setFilterCenter(e.target.value as CostCenter | '')}
+              className="rounded-lg border border-line-input bg-surface px-3 py-1.5 text-xs font-semibold text-ink-primary"
             >
-              Todos
-            </button>
-            {(Object.keys(COST_CENTER_LABELS) as CostCenter[]).map((cc) => (
-              <button
-                key={cc}
-                type="button"
-                onClick={() => setFilterCenter(cc)}
-                className={`rounded-lg border px-3 py-1 text-xs font-bold ${
-                  filterCenter === cc
-                    ? 'border-emerald-600 bg-emerald-600 text-white'
-                    : 'border-slate-300 bg-white text-slate-600'
-                }`}
-              >
-                {COST_CENTER_LABELS[cc]}: {formatBRL(cashbook.balanceByCostCenter[cc] || 0)}
-              </button>
-            ))}
+              <option value="">Todos os centros</option>
+              {(Object.keys(COST_CENTER_LABELS) as CostCenter[]).map((cc) => (
+                <option key={cc} value={cc}>
+                  {COST_CENTER_LABELS[cc]} ({formatBRL(cashbook.balanceByCostCenter[cc] || 0)})
+                </option>
+              ))}
+            </select>
           </div>
 
-          {/* Novo lançamento manual */}
-          <form
-            onSubmit={handleCreateCashEntry}
-            className="grid gap-3 rounded-2xl border border-slate-200 bg-surface p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-6"
-          >
-            <div>
-              <label className="block text-[11px] font-bold uppercase text-ink-secondary">Tipo</label>
-              <select
-                value={entryType}
-                onChange={(e) => setEntryType(e.target.value as CashEntryType)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold"
+          {/* Modal de novo lançamento (saiu do meio da página) */}
+          {showNewEntryModal && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+              onClick={() => !savingEntry && setShowNewEntryModal(false)}
+            >
+              <form
+                onSubmit={handleCreateCashEntry}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-lg rounded-xl border border-line-subtle bg-surface p-5 shadow-elevated"
               >
-                <option value="INCOME">Entrada (+)</option>
-                <option value="EXPENSE">Saída (-)</option>
-              </select>
+                <div className="flex items-center justify-between border-b border-line-subtle pb-3">
+                  <h3 className="font-heading text-xl font-extrabold text-ink-primary">
+                    Novo lançamento no caixa
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewEntryModal(false)}
+                    aria-label="Fechar"
+                    className="rounded-lg p-1 text-ink-muted hover:bg-subtle"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-bold text-ink-secondary">Tipo</label>
+                    <select
+                      value={entryType}
+                      onChange={(e) => setEntryType(e.target.value as CashEntryType)}
+                      className="mt-1 w-full rounded-lg border border-line-input bg-surface px-3 py-2 text-sm text-ink-primary"
+                    >
+                      <option value="INCOME">Entrada (+)</option>
+                      <option value="EXPENSE">Saída (-)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-ink-secondary">
+                      Centro de custo
+                    </label>
+                    <select
+                      value={costCenter}
+                      onChange={(e) => setCostCenter(e.target.value as CostCenter)}
+                      className="mt-1 w-full rounded-lg border border-line-input bg-surface px-3 py-2 text-sm text-ink-primary"
+                    >
+                      {(Object.keys(COST_CENTER_LABELS) as CostCenter[]).map((cc) => (
+                        <option key={cc} value={cc}>
+                          {COST_CENTER_LABELS[cc]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-ink-secondary">Forma</label>
+                    <select
+                      value={paymentMethod}
+                      onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                      className="mt-1 w-full rounded-lg border border-line-input bg-surface px-3 py-2 text-sm text-ink-primary"
+                    >
+                      {(Object.keys(PAYMENT_LABELS) as PaymentMethod[]).map((pm) => (
+                        <option key={pm} value={pm}>
+                          {PAYMENT_LABELS[pm]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-ink-secondary">Data</label>
+                    <input
+                      type="date"
+                      value={entryDate}
+                      onChange={(e) => setEntryDate(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-line-input bg-surface px-3 py-2 text-sm text-ink-primary"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-ink-secondary">
+                      Valor bruto (R$) *
+                    </label>
+                    <input
+                      required
+                      placeholder="150,00"
+                      value={grossReais}
+                      onChange={(e) => setGrossReais(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-line-input bg-surface px-3 py-2 text-sm text-ink-primary"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-ink-secondary">Taxa (R$)</label>
+                    <input
+                      placeholder="0,00"
+                      value={feeReais}
+                      onChange={(e) => setFeeReais(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-line-input bg-surface px-3 py-2 text-sm text-ink-primary"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-bold text-ink-secondary">
+                      Descrição *
+                    </label>
+                    <input
+                      required
+                      placeholder="Ex: Pagamento arbitragem Intermed, venda de canecas..."
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-line-input bg-surface px-3 py-2 text-sm text-ink-primary"
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-5 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowNewEntryModal(false)}
+                    className="rounded-lg border border-line-input bg-surface px-4 py-2 text-xs font-bold text-ink-secondary"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingEntry}
+                    className="rounded-lg bg-emerald-600 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-60"
+                  >
+                    {savingEntry ? 'Salvando...' : 'Registrar no caixa'}
+                  </button>
+                </div>
+              </form>
             </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase text-ink-secondary">
-                Centro de Custo
-              </label>
-              <select
-                value={costCenter}
-                onChange={(e) => setCostCenter(e.target.value as CostCenter)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold"
-              >
-                {(Object.keys(COST_CENTER_LABELS) as CostCenter[]).map((cc) => (
-                  <option key={cc} value={cc}>
-                    {COST_CENTER_LABELS[cc]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase text-ink-secondary">Forma</label>
-              <select
-                value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-semibold"
-              >
-                {(Object.keys(PAYMENT_LABELS) as PaymentMethod[]).map((pm) => (
-                  <option key={pm} value={pm}>
-                    {PAYMENT_LABELS[pm]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase text-ink-secondary">
-                Bruto (R$)
-              </label>
-              <input
-                required
-                placeholder="150,00"
-                value={grossReais}
-                onChange={(e) => setGrossReais(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase text-ink-secondary">
-                Taxa (R$)
-              </label>
-              <input
-                placeholder="0,00"
-                value={feeReais}
-                onChange={(e) => setFeeReais(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase text-ink-secondary">Data</label>
-              <input
-                type="date"
-                value={entryDate}
-                onChange={(e) => setEntryDate(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
-              />
-            </div>
-            <div className="sm:col-span-2 lg:col-span-4">
-              <label className="block text-[11px] font-bold uppercase text-ink-secondary">
-                Descrição do Lançamento
-              </label>
-              <input
-                required
-                placeholder="Ex.: Pagamento arbitragem Intermed, Venda de canecas..."
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-              />
-            </div>
-            <div className="flex items-end lg:col-span-2">
-              <button
-                type="submit"
-                disabled={savingEntry}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-bold uppercase text-white hover:bg-emerald-700 disabled:opacity-60"
-              >
-                <Plus className="h-4 w-4" />
-                {savingEntry ? 'Salvando...' : 'Registrar no Caixa'}
-              </button>
-            </div>
-          </form>
+          )}
 
           {/* Busca e Filtro Livro-Caixa */}
           <TableToolbar
@@ -932,87 +1027,264 @@ export function AdminFinanceTab({ onNotify }: Props) {
       {/* 3. PARCELAMENTO PIX & CONFERÊNCIA DE COMPROVANTES */}
       {subTab === 'installments' && (
         <div className="space-y-6">
-          <form
-            onSubmit={handleCreatePlan}
-            className="grid gap-3 rounded-2xl border border-slate-200 bg-surface p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-5"
-          >
-            <div className="sm:col-span-2">
-              <label className="block text-[11px] font-bold uppercase text-ink-secondary">Aluno</label>
-              <select
-                required
-                value={planUserId}
-                onChange={(e) => setPlanUserId(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-              >
-                <option value="">Selecione o aluno...</option>
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} ({u.email})
-                  </option>
+          <div className="rounded-2xl border border-slate-200 bg-surface p-5 shadow-sm">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="font-heading text-xl font-extrabold uppercase text-ink-primary">
+                  Novo Parcelamento Pix
+                </h3>
+                <p className="text-xs text-ink-muted">
+                  Gere um link para a pessoa preencher o próprio nome e escolher as datas, ou cadastre direto para um aluno logado.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPlanMode('link')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                    planMode === 'link'
+                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                      : 'border-slate-300 bg-white text-slate-600 hover:bg-subtle'
+                  }`}
+                >
+                  {planMode === 'link' && <Check className="h-3.5 w-3.5" />}
+                  Link para o Aluno Preencher
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPlanMode('direct')}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                    planMode === 'direct'
+                      ? 'border-emerald-600 bg-emerald-600 text-white'
+                      : 'border-slate-300 bg-white text-slate-600 hover:bg-subtle'
+                  }`}
+                >
+                  {planMode === 'direct' && <Check className="h-3.5 w-3.5" />}
+                  Aluno já Cadastrado
+                </button>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleCreatePlan}
+              className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
+            >
+              {planMode === 'direct' && (
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold uppercase text-ink-secondary">Aluno</label>
+                  <select
+                    required
+                    value={planUserId}
+                    onChange={(e) => setPlanUserId(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                  >
+                    <option value="">Selecione o aluno...</option>
+                    {users.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} ({u.email})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div className={planMode === 'link' ? 'sm:col-span-2 lg:col-span-2' : 'sm:col-span-2'}>
+                <label className="block text-[11px] font-bold uppercase text-ink-secondary">
+                  Título do Parcelamento *
+                </label>
+                <input
+                  required
+                  placeholder="Ex.: Pacote Intermed 2026 — 3x Pix"
+                  value={planTitle}
+                  onChange={(e) => setPlanTitle(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-ink-secondary">
+                  Total (R$) *
+                </label>
+                <input
+                  required
+                  placeholder="450,00"
+                  value={planTotalReais}
+                  onChange={(e) => setPlanTotalReais(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold uppercase text-ink-secondary">
+                  Parcelas *
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={24}
+                  required
+                  value={planCount}
+                  onChange={(e) => setPlanCount(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+              </div>
+              {planMode === 'link' ? (
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-ink-secondary">
+                    Data limite (opcional)
+                  </label>
+                  <input
+                    type="date"
+                    value={planMaxDue}
+                    onChange={(e) => setPlanMaxDue(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-[11px] font-bold uppercase text-ink-secondary">
+                    1º Vencimento *
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={planFirstDue}
+                    onChange={(e) => setPlanFirstDue(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                  />
+                </div>
+              )}
+              <div className="sm:col-span-2 lg:col-span-3">
+                <label className="block text-[11px] font-bold uppercase text-ink-secondary">
+                  Observação / Descrição (opcional)
+                </label>
+                <input
+                  placeholder="Ex.: Inclui abadá + ônibus; enviar comprovante a cada vencimento"
+                  value={planDescription}
+                  onChange={(e) => setPlanDescription(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                />
+              </div>
+              <div className="flex items-end sm:col-span-2">
+                <button
+                  type="submit"
+                  disabled={savingPlan}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-5 py-2 text-xs font-bold uppercase text-white hover:bg-emerald-700 disabled:opacity-60"
+                >
+                  {planMode === 'link' ? <Link2 className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                  {savingPlan
+                    ? 'Gerando...'
+                    : planMode === 'link'
+                    ? 'Gerar Link de Parcelamento'
+                    : 'Criar Parcelamento Pix'}
+                </button>
+              </div>
+            </form>
+
+            {lastCreatedLink?.publicToken && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-status-success-bg p-4">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-extrabold uppercase text-status-success-text">
+                    Link pronto para enviar • {lastCreatedLink.title} ({lastCreatedLink.installmentsCount}x de{' '}
+                    {formatBRL(Math.floor(lastCreatedLink.totalCents / lastCreatedLink.installmentsCount))})
+                  </p>
+                  <p className="mt-1 truncate font-mono text-xs text-ink-primary">
+                    {buildPublicLink(lastCreatedLink.publicToken)}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => copyInstallmentLink(lastCreatedLink.publicToken)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    Copiar link
+                  </button>
+                  <a
+                    href={whatsappInstallmentLink(lastCreatedLink)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-ink-primary hover:bg-subtle"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+                    WhatsApp
+                  </a>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Links de parcelamento criados */}
+          {installmentPlans.length > 0 && (
+            <div className="rounded-2xl border border-slate-200 bg-surface p-5 shadow-sm">
+              <h3 className="font-heading text-xl font-extrabold uppercase text-ink-primary">
+                Planos & Links de Parcelamento ({installmentPlans.length})
+              </h3>
+              <p className="text-xs text-ink-muted">
+                Links pendentes aguardam a pessoa preencher nome e datas; assim que ela confirma, as parcelas já aparecem em Contas a Receber.
+              </p>
+              <div className="mt-4 space-y-2.5">
+                {installmentPlans.slice(0, 15).map((p) => (
+                  <div
+                    key={p.id}
+                    className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 ${
+                      p.setupStatus === 'PENDING_SETUP'
+                        ? 'border-amber-300 bg-canvas'
+                        : 'border-line-subtle bg-canvas'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-ink-primary">{p.title}</span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            p.setupStatus === 'PENDING_SETUP'
+                              ? 'bg-status-warning-bg text-status-warning-text'
+                              : 'bg-status-success-bg text-status-success-text'
+                          }`}
+                        >
+                          {p.setupStatus === 'PENDING_SETUP' ? 'Aguardando preenchimento' : 'Confirmado'}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-ink-secondary">
+                        <strong>{p.userName}</strong> • {p.installmentsCount}x • Total{' '}
+                        <strong>{formatBRL(p.totalCents)}</strong>
+                        {p.maxDueDate ? ` • Limite ${p.maxDueDate.split('-').reverse().join('/')}` : ''}
+                      </p>
+                    </div>
+                    {p.publicToken && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => copyInstallmentLink(p.publicToken)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-ink-primary hover:bg-subtle"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          Copiar link
+                        </button>
+                        <a
+                          href={whatsappInstallmentLink(p)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-ink-primary hover:bg-subtle"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />
+                          WhatsApp
+                        </a>
+                        <a
+                          href={`/parcelamento/${p.publicToken}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-ink-primary hover:bg-subtle"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Abrir
+                        </a>
+                      </div>
+                    )}
+                  </div>
                 ))}
-              </select>
+              </div>
             </div>
-            <div className="sm:col-span-2">
-              <label className="block text-[11px] font-bold uppercase text-ink-secondary">
-                Título do Parcelamento
-              </label>
-              <input
-                required
-                placeholder="Ex.: Pacote Intermed 2026 — Especial Pix"
-                value={planTitle}
-                onChange={(e) => setPlanTitle(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase text-ink-secondary">
-                Total (R$)
-              </label>
-              <input
-                required
-                placeholder="450,00"
-                value={planTotalReais}
-                onChange={(e) => setPlanTotalReais(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase text-ink-secondary">
-                Parcelas
-              </label>
-              <input
-                type="number"
-                min={1}
-                max={24}
-                required
-                value={planCount}
-                onChange={(e) => setPlanCount(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold uppercase text-ink-secondary">
-                1º Vencimento
-              </label>
-              <input
-                type="date"
-                required
-                value={planFirstDue}
-                onChange={(e) => setPlanFirstDue(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-              />
-            </div>
-            <div className="flex items-end sm:col-span-2 lg:col-span-3">
-              <button
-                type="submit"
-                disabled={savingPlan}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-5 py-2 text-xs font-bold uppercase text-white hover:bg-emerald-700 disabled:opacity-60"
-              >
-                <Plus className="h-4 w-4" />
-                {savingPlan ? 'Gerando...' : 'Criar Parcelamento Pix'}
-              </button>
-            </div>
-          </form>
+          )}
 
           {/* Fila de Conferência Manual */}
           <div className="rounded-2xl border border-slate-200 bg-surface p-5 shadow-sm">

@@ -16,6 +16,7 @@ import { DiretoriaLoginPage } from './pages/DiretoriaLoginPage';
 import { SportsPage } from './pages/SportsPage';
 import { EventsPage } from './pages/EventsPage';
 import { InstallmentsPage } from './pages/InstallmentsPage';
+import { PublicInstallmentPage } from './pages/PublicInstallmentPage';
 
 function StoreLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -86,6 +87,14 @@ export default function App() {
                 element={
                   <StoreLayout>
                     <InstallmentsPage />
+                  </StoreLayout>
+                }
+              />
+              <Route
+                path="/parcelamento/:token"
+                element={
+                  <StoreLayout>
+                    <PublicInstallmentPage />
                   </StoreLayout>
                 }
               />

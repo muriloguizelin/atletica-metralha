@@ -2,6 +2,7 @@ package br.com.metralha.dto;
 
 import br.com.metralha.domain.enums.CashEntryType;
 import br.com.metralha.domain.enums.CostCenter;
+import br.com.metralha.domain.enums.InstallmentPlanSetupStatus;
 import br.com.metralha.domain.enums.InstallmentStatus;
 import br.com.metralha.domain.enums.PaymentMethod;
 import br.com.metralha.domain.enums.PosShiftStatus;
@@ -69,6 +70,37 @@ public final class FinanceDtos {
     ) {
     }
 
+    public record CreateInstallmentLinkRequest(
+            @NotBlank @Size(max = 160) String title,
+            @Size(max = 500) String description,
+            @NotNull @Min(100) Integer totalCents,
+            @NotNull @Min(1) Integer installmentsCount,
+            LocalDate maxDueDate
+    ) {
+    }
+
+    public record CompleteInstallmentLinkRequest(
+            @NotBlank @Size(min = 3, max = 160) String payerName,
+            @Size(max = 30) String payerPhone,
+            @NotEmpty List<@NotNull LocalDate> dueDates
+    ) {
+    }
+
+    public record PublicInstallmentPlanResponse(
+            String publicToken,
+            InstallmentPlanSetupStatus setupStatus,
+            String title,
+            String description,
+            int totalCents,
+            int installmentsCount,
+            LocalDate maxDueDate,
+            String payerName,
+            String payerPhone,
+            List<Integer> suggestedAmountsCents,
+            List<InstallmentItemResponse> installments
+    ) {
+    }
+
     public record ReviewInstallmentRequest(
             @NotNull Boolean approve,
             @Min(0) Integer paidCents,
@@ -113,6 +145,10 @@ public final class FinanceDtos {
             Long userId,
             String userName,
             String userEmail,
+            String userPhone,
+            String publicToken,
+            InstallmentPlanSetupStatus setupStatus,
+            LocalDate maxDueDate,
             String title,
             String description,
             int totalCents,

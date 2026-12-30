@@ -67,6 +67,40 @@ services:
     networks:
       - metralha-net
 
+  backup:
+    image: postgres:16-alpine
+    container_name: metralha-backup
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ${POSTGRES_DB:-metralha}
+      PGUSER: ${POSTGRES_USER:-metralha}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-metralha_secret_change_me}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./backups:/backups
+      - metralha_uploads:/uploads:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /backups
+        while true; do
+          TS=$$(date +%Y%m%d-%H%M%S)
+          echo "[backup] iniciando snapshot $$TS"
+          pg_dump -Fc -f "/backups/db-$$TS.dump" && echo "[backup] banco salvo: db-$$TS.dump"
+          if [ -d /uploads ] && [ "$$(ls -A /uploads 2>/dev/null)" ]; then
+            tar -czf "/backups/uploads-$$TS.tar.gz" -C /uploads . && echo "[backup] uploads salvos: uploads-$$TS.tar.gz"
+          fi
+          find /backups -type f \( -name 'db-*.dump' -o -name 'uploads-*.tar.gz' \) -mtime +$${BACKUP_RETENTION_DAYS} -delete
+          sleep 86400
+        done
+    networks:
+      - metralha-net
+
 volumes:
   metralha_pgdata:
   metralha_uploads:

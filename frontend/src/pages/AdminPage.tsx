@@ -9,7 +9,10 @@ import {
   Globe,
   ImagePlus,
   Landmark,
+  LayoutDashboard,
   LogOut,
+  Menu,
+  Moon,
   Package,
   PackageCheck,
   Plus,
@@ -19,6 +22,7 @@ import {
   ShieldCheck,
   Shirt,
   Star,
+  Sun,
   Tag,
   Ticket,
   Trash2,
@@ -64,7 +68,7 @@ const PRESET_SIZES = [
   'GG Baby Look',
 ];
 
-type AdminTab = 'finance' | 'events' | 'orders' | 'catalog' | 'coupons' | 'sports' | 'plans' | 'users' | 'site' | 'logs';
+type AdminTab = 'dashboard' | 'finance' | 'events' | 'orders' | 'catalog' | 'coupons' | 'sports' | 'plans' | 'users' | 'site' | 'logs';
 
 interface ProductEditDraft {
   name: string;
@@ -88,7 +92,31 @@ export function AdminPage() {
     [user]
   );
 
-  const [tab, setTab] = useState<AdminTab>('orders');
+  const isExecutive =
+    user?.role === 'ADMIN' &&
+    (!user.boardRole || user.boardRole === 'PRESIDENTE' || user.boardRole === 'VICE_PRESIDENTE');
+
+  const [tab, setTab] = useState<AdminTab>('dashboard');
+  const [tabInitialized, setTabInitialized] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('metralha_admin_theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next = prev === 'light' ? 'dark' : 'light';
+      try {
+        localStorage.setItem('metralha_admin_theme', next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -226,8 +254,50 @@ export function AdminPage() {
   }, [hasPerm]);
 
   useEffect(() => {
+    if (!user || user.role !== 'ADMIN' || tabInitialized) return;
+    if (isExecutive) {
+      setTab('dashboard');
+    } else {
+      const order: { id: AdminTab; perm: BoardPermission }[] = [
+        { id: 'orders', perm: 'ORDERS' },
+        { id: 'finance', perm: 'FINANCE' },
+        { id: 'events', perm: 'EVENTS' },
+        { id: 'sports', perm: 'SPORTS' },
+        { id: 'catalog', perm: 'CATALOG' },
+        { id: 'plans', perm: 'PLANS' },
+        { id: 'coupons', perm: 'COUPONS' },
+        { id: 'site', perm: 'SITE' },
+        { id: 'users', perm: 'USERS' },
+        { id: 'logs', perm: 'AUDIT_LOGS' },
+      ];
+      const first = order.find((item) => hasPerm(item.perm));
+      if (first) setTab(first.id);
+    }
+    setTabInitialized(true);
+  }, [user, isExecutive, hasPerm, tabInitialized]);
+
+  useEffect(() => {
     if (user?.role !== 'ADMIN') return;
-    const tabPermMap: Record<AdminTab, BoardPermission> = {
+    if (tab === 'dashboard') {
+      if (!isExecutive) {
+        const order: { id: AdminTab; perm: BoardPermission }[] = [
+          { id: 'orders', perm: 'ORDERS' },
+          { id: 'finance', perm: 'FINANCE' },
+          { id: 'events', perm: 'EVENTS' },
+          { id: 'sports', perm: 'SPORTS' },
+          { id: 'catalog', perm: 'CATALOG' },
+          { id: 'plans', perm: 'PLANS' },
+          { id: 'coupons', perm: 'COUPONS' },
+          { id: 'site', perm: 'SITE' },
+          { id: 'users', perm: 'USERS' },
+          { id: 'logs', perm: 'AUDIT_LOGS' },
+        ];
+        const firstAllowed = order.find((t) => hasPerm(t.perm));
+        if (firstAllowed) setTab(firstAllowed.id);
+      }
+      return;
+    }
+    const tabPermMap: Record<Exclude<AdminTab, 'dashboard'>, BoardPermission> = {
       finance: 'FINANCE',
       events: 'EVENTS',
       orders: 'ORDERS',
@@ -240,12 +310,12 @@ export function AdminPage() {
       logs: 'AUDIT_LOGS',
     };
     if (!hasPerm(tabPermMap[tab])) {
-      const firstAllowed = (Object.keys(tabPermMap) as AdminTab[]).find((t) =>
+      const firstAllowed = (Object.keys(tabPermMap) as Exclude<AdminTab, 'dashboard'>[]).find((t) =>
         hasPerm(tabPermMap[t])
       );
       if (firstAllowed) setTab(firstAllowed);
     }
-  }, [user, tab, hasPerm]);
+  }, [user, tab, isExecutive, hasPerm]);
 
   useEffect(() => {
     if (user?.role === 'ADMIN') {
@@ -679,202 +749,399 @@ export function AdminPage() {
     navigate('/diretoria/entrar', { replace: true });
   };
 
+  const navGroups: {
+    label: string;
+    items: { id: AdminTab; label: string; shortLabel: string; icon: typeof Landmark; perm: BoardPermission | 'EXECUTIVE'; badge?: number }[];
+  }[] = [
+    {
+      label: 'Principal',
+      items: [
+        { id: 'dashboard', label: 'Início', shortLabel: 'Início', icon: LayoutDashboard, perm: 'EXECUTIVE' },
+        { id: 'orders', label: 'Pedidos', shortLabel: 'Pedidos', icon: PackageCheck, perm: 'ORDERS', badge: orders.length },
+        { id: 'catalog', label: 'Lojinha & Estoque', shortLabel: 'Lojinha', icon: Package, perm: 'CATALOG', badge: products.length },
+        { id: 'events', label: 'Eventos & Portaria', shortLabel: 'Eventos', icon: Ticket, perm: 'EVENTS' },
+        { id: 'finance', label: 'Gestão Financeira', shortLabel: 'Caixa', icon: Landmark, perm: 'FINANCE' },
+      ],
+    },
+    {
+      label: 'Gestão',
+      items: [
+        { id: 'sports', label: 'Esportes & Chamada', shortLabel: 'Esportes', icon: Trophy, perm: 'SPORTS' },
+        { id: 'plans', label: 'Membros & Planos', shortLabel: 'Planos', icon: Crown, perm: 'PLANS' },
+        { id: 'coupons', label: 'Cupons', shortLabel: 'Cupons', icon: Tag, perm: 'COUPONS' },
+      ],
+    },
+    {
+      label: 'Site e segurança',
+      items: [
+        { id: 'site', label: 'Meu Site', shortLabel: 'Site', icon: Globe, perm: 'SITE' },
+        { id: 'users', label: 'Acessos & Cargos', shortLabel: 'Acessos', icon: Users, perm: 'USERS' },
+        { id: 'logs', label: 'Histórico', shortLabel: 'Histórico', icon: ShieldAlert, perm: 'AUDIT_LOGS' },
+      ],
+    },
+  ];
+
+  const canSeeNav = (perm: BoardPermission | 'EXECUTIVE') =>
+    perm === 'EXECUTIVE' ? isExecutive : hasPerm(perm);
+
+  const allAllowedItems = navGroups.flatMap((g) => g.items).filter((i) => canSeeNav(i.perm));
+  const activeNav = allAllowedItems.find((i) => i.id === tab) || allAllowedItems[0];
+
+  const userInitials = (user.name || 'DM')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0].toUpperCase())
+    .join('');
+
+  const selectTab = (next: AdminTab) => {
+    setTab(next);
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const dockCandidates: { id: AdminTab; label: string; icon: typeof Landmark; perm: BoardPermission | 'EXECUTIVE' }[] = [
+    { id: 'dashboard', label: 'Início', icon: LayoutDashboard, perm: 'EXECUTIVE' },
+    { id: 'orders', label: 'Pedidos', icon: PackageCheck, perm: 'ORDERS' },
+    { id: 'finance', label: 'Caixa', icon: Landmark, perm: 'FINANCE' },
+    { id: 'sports', label: 'Esportes', icon: Trophy, perm: 'SPORTS' },
+    { id: 'events', label: 'Portaria', icon: Ticket, perm: 'EVENTS' },
+  ];
+  const dockItems = dockCandidates.filter((d) => canSeeNav(d.perm)).slice(0, 4);
+
   return (
-    <div className="min-h-screen bg-canvas">
-      {/* Barra própria do Sistema da Diretoria */}
-      <header className="sticky top-0 z-40 border-b border-inverse-border bg-inverse text-ink-inverse">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
+    <div data-theme={theme} className="admin-shell flex min-h-screen bg-canvas text-ink-primary">
+      {/* Backdrop do drawer mobile (opaco sem blur decorativo) */}
+      {mobileMenuOpen && (
+        <div
+          onClick={() => setMobileMenuOpen(false)}
+          className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+        />
+      )}
+
+      {/* Sidebar fixa no desktop + drawer deslizante no mobile */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 flex w-[252px] flex-col border-r border-line-subtle bg-surface text-ink-primary transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
+          mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2.5 border-b border-line-subtle px-4 py-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <img
               src="/logo-metralha.png"
               alt="Atlética Metralha"
-              className="h-9 w-9 rounded-full bg-surface p-0.5 ring-1 ring-gold-onDark/70"
+              className="h-9 w-9 shrink-0 rounded-full border border-line-subtle bg-surface p-0.5"
             />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-heading text-xl font-extrabold uppercase leading-none text-ink-inverse">
-                  Portal da Diretoria
-                </span>
-                <span className="inline-flex items-center gap-1 rounded bg-inverse-elevated px-2 py-0.5 text-[10px] font-bold uppercase text-gold-onDark">
-                  <ShieldCheck className="h-3 w-3" />
-                  {currentRoleLabel}
-                </span>
-              </div>
-              <span className="block text-[11px] text-ink-inverse-muted">
-                {user.name} • {user.email}
-              </span>
+            <div className="min-w-0">
+              <p className="font-heading truncate text-base font-extrabold leading-tight text-ink-primary">
+                Atlética Metralha
+              </p>
+              <p className="truncate text-[11px] text-ink-muted">
+                Medicina UFMT • A.A.A.P.H.K.
+              </p>
             </div>
           </div>
-
-          <div className="flex items-center gap-2">
-            <Link
-              to="/"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-inverse-border bg-inverse-elevated px-3 py-1.5 text-xs font-bold text-ink-inverse transition hover:border-gold-onDark/60"
-            >
-              Ver Loja Pública
-              <ExternalLink className="h-3.5 w-3.5 text-gold-onDark" />
-            </Link>
-            <button
-              type="button"
-              onClick={handleBoardLogout}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-inverse-border px-3 py-1.5 text-xs font-bold text-ink-inverse-muted transition hover:border-accent-solid hover:text-ink-inverse"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-              Sair
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-6">
-          <div>
-            <span className="text-xs font-bold uppercase tracking-widest text-accent-text">
-              Gestão A.A.A.P.H.K. • {currentRoleLabel}
-            </span>
-            <h1 className="font-heading mt-1 text-4xl font-extrabold uppercase text-ink-primary">
-              Painel da Diretoria
-            </h1>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {hasPerm('ORDERS') && (
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold uppercase text-ink-primary hover:bg-slate-50"
-              >
-                <Download className="h-4 w-4 text-accent-text" />
-                Exportar Pedidos CSV
-              </button>
-            )}
-            {hasPerm('CATALOG') && (
-              <button
-                type="button"
-                onClick={() => {
-                  setTab('catalog');
-                  setShowNewForm(true);
-                }}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold uppercase text-white shadow transition hover:bg-emerald-700"
-              >
-                <Plus className="h-4 w-4" />
-                Novo Produto / Lote
-              </button>
-            )}
-          </div>
-        </div>
-
-      {/* KPIs */}
-      {summary && (
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between text-xs font-bold uppercase text-slate-500">
-              <span>Receita Confirmada</span>
-              <TrendingUp className="h-4 w-4 text-emerald-600" />
-            </div>
-            <p className="font-heading mt-2 text-3xl font-extrabold text-ink-primary">
-              {formatBRL(summary.totalRevenueCents)}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">{summary.paidOrders} pedidos pagos</p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between text-xs font-bold uppercase text-slate-500">
-              <span>Pedidos Totais</span>
-              <Receipt className="h-4 w-4 text-ink-secondary" />
-            </div>
-            <p className="font-heading mt-2 text-3xl font-extrabold text-ink-primary">
-              {summary.totalOrders}
-            </p>
-            <p className="mt-1 text-xs text-amber-700">
-              {summary.pendingOrders} aguardando pagamento
-            </p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between text-xs font-bold uppercase text-slate-500">
-              <span>Sócios Ativos</span>
-              <Crown className="h-4 w-4 text-gold-solid" />
-            </div>
-            <p className="font-heading mt-2 text-3xl font-extrabold text-ink-primary">
-              {summary.activeMembersCount}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">Associações vigentes</p>
-          </div>
-
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between text-xs font-bold uppercase text-slate-500">
-              <span>Estoque Baixo</span>
-              <AlertTriangle className="h-4 w-4 text-accent-text" />
-            </div>
-            <p className="font-heading mt-2 text-3xl font-extrabold text-ink-primary">
-              {summary.lowStockVariantsCount}
-            </p>
-            <p className="mt-1 text-xs text-slate-500">Variações com ≤ 5 un.</p>
-          </div>
-        </div>
-      )}
-
-      {message && (
-        <div
-          role="status"
-          aria-live="polite"
-          className={`fixed bottom-5 right-5 z-50 flex max-w-md items-center gap-3 rounded-xl border px-4 py-3 text-sm font-semibold shadow-elevated ${
-            /^(erro|não foi possível|falha)/i.test(message)
-              ? 'border-status-danger-text/30 bg-status-danger-bg text-status-danger-text'
-              : 'border-emerald-600 bg-emerald-600 text-white'
-          }`}
-        >
-          <span className="flex-1">{message}</span>
           <button
             type="button"
-            onClick={() => setMessage(null)}
-            aria-label="Fechar aviso"
-            className="rounded-md p-0.5 opacity-80 transition hover:opacity-100"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="Fechar menu"
+            className="rounded-lg p-1.5 text-ink-muted hover:bg-subtle hover:text-ink-primary lg:hidden"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
-      )}
 
-      {/* Abas filtradas por permissão do cargo */}
-      <div className="mt-8 flex flex-wrap gap-1 border-b border-slate-200">
-        {(
-          [
-            { id: 'finance', label: 'Financeiro & PDV', icon: Landmark, perm: 'FINANCE' },
-            { id: 'events', label: 'Eventos & Portaria QR', icon: Ticket, perm: 'EVENTS' },
-            { id: 'orders', label: `Pedidos (${orders.length})`, icon: PackageCheck, perm: 'ORDERS' },
-            { id: 'catalog', label: `Catálogo & Estoque (${products.length})`, icon: Package, perm: 'CATALOG' },
-            { id: 'sports', label: 'Esportes & Chamada', icon: Trophy, perm: 'SPORTS' },
-            { id: 'coupons', label: 'Cupons', icon: Tag, perm: 'COUPONS' },
-            { id: 'plans', label: 'Planos de Sócio', icon: Crown, perm: 'PLANS' },
-            { id: 'users', label: 'Diretoria & Cargos', icon: Users, perm: 'USERS' },
-            { id: 'site', label: 'Personalizar Site', icon: Globe, perm: 'SITE' },
-            { id: 'logs', label: 'Logs de Auditoria', icon: ShieldAlert, perm: 'AUDIT_LOGS' },
-          ] as const
-        )
-          .filter((item) => hasPerm(item.perm))
-          .map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
+        <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+          {navGroups.map((group) => {
+            const visible = group.items.filter((i) => canSeeNav(i.perm));
+            if (visible.length === 0) return null;
             return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition ${
-                  active
-                    ? 'border-emerald-600 text-emerald-700'
-                    : 'border-transparent text-slate-500 hover:text-ink-primary'
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                {item.label}
-              </button>
+              <div key={group.label}>
+                <p className="mb-1.5 px-2.5 text-[10px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+                  {group.label}
+                </p>
+                <div className="space-y-0.5">
+                  {visible.map((item) => {
+                    const Icon = item.icon;
+                    const active = tab === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => selectTab(item.id)}
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-[13px] font-semibold transition ${
+                          active
+                            ? 'admin-nav-active'
+                            : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5 truncate">
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {item.badge !== undefined && item.badge > 0 && (
+                          <span className="rounded-md bg-subtle px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-ink-secondary">
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             );
           })}
-      </div>
+        </nav>
 
-      {tab === 'finance' ? (
+        <div className="space-y-2 border-t border-line-subtle p-3">
+          {/* Seletor de tema Claro / Escuro */}
+          <div className="grid grid-cols-2 gap-1 rounded-lg border border-line-subtle bg-canvas p-1">
+            <button
+              type="button"
+              onClick={() => theme !== 'light' && toggleTheme()}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-bold transition ${
+                theme === 'light'
+                  ? 'bg-surface text-ink-primary shadow-sm'
+                  : 'text-ink-muted hover:text-ink-primary'
+              }`}
+            >
+              <Sun className="h-3.5 w-3.5" />
+              Claro
+            </button>
+            <button
+              type="button"
+              onClick={() => theme !== 'dark' && toggleTheme()}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-bold transition ${
+                theme === 'dark'
+                  ? 'bg-surface text-ink-primary shadow-sm'
+                  : 'text-ink-muted hover:text-ink-primary'
+              }`}
+            >
+              <Moon className="h-3.5 w-3.5" />
+              Escuro
+            </button>
+          </div>
+
+          <Link
+            to="/"
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-line-subtle bg-canvas px-3 py-2 text-xs font-bold text-ink-primary transition hover:bg-subtle"
+          >
+            Abrir Loja Pública
+            <ExternalLink className="h-3.5 w-3.5 text-ink-muted" />
+          </Link>
+
+          <div className="flex items-center justify-between gap-2 px-1 pt-1">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line-subtle bg-subtle text-xs font-extrabold text-ink-primary">
+                {userInitials}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-bold text-ink-primary">{user.name}</p>
+                <p className="truncate text-[10px] text-ink-muted">{currentRoleLabel}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleBoardLogout}
+              className="rounded-md px-2 py-1 text-xs font-bold text-accent-text hover:bg-accent-subtle"
+            >
+              Sair
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Coluna principal */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Topbar compacta apenas no mobile (100% opaca) */}
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-line-subtle bg-surface px-3 py-2.5 lg:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            aria-label="Abrir menu"
+            className="rounded-lg p-2 text-ink-primary hover:bg-subtle"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+          <div className="flex min-w-0 items-center gap-2">
+            <img
+              src="/logo-metralha.png"
+              alt="Atlética Metralha"
+              className="h-7 w-7 rounded-full border border-line-subtle bg-surface p-0.5"
+            />
+            <span className="font-heading truncate text-base font-extrabold text-ink-primary">
+              Painel Diretoria
+            </span>
+          </div>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'light' ? 'Ativar tema escuro' : 'Ativar tema claro'}
+              className="rounded-lg p-2 text-ink-secondary hover:bg-subtle hover:text-ink-primary"
+            >
+              {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+            </button>
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold text-ink-secondary hover:bg-subtle hover:text-ink-primary"
+            >
+              Loja
+              <ExternalLink className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-5 pb-24 sm:px-6 lg:px-8 lg:py-7 lg:pb-12">
+          {/* Breadcrumb + Título da seção ativa */}
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-4">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-ink-muted">
+                Diretoria <span className="mx-1">/</span>
+                <span className="font-semibold text-ink-primary">{activeNav?.label || 'Painel'}</span>
+              </p>
+              <h1 className="font-heading mt-0.5 text-3xl font-extrabold uppercase text-balance text-ink-primary sm:text-4xl">
+                {activeNav?.label || 'Painel da Diretoria'}
+              </h1>
+            </div>
+            {(tab === 'orders' || tab === 'catalog') && (
+              <div className="flex flex-wrap gap-2">
+                {tab === 'orders' && hasPerm('ORDERS') && (
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-line-input bg-surface px-3.5 py-2 text-xs font-bold text-ink-primary transition hover:bg-subtle"
+                  >
+                    <Download className="h-3.5 w-3.5 text-ink-secondary" />
+                    Exportar CSV
+                  </button>
+                )}
+                {tab === 'catalog' && hasPerm('CATALOG') && (
+                  <button
+                    type="button"
+                    onClick={() => setShowNewForm(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-accent-solid px-4 py-2 text-xs font-bold text-ink-inverse transition hover:bg-accent-hover"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Novo Produto
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {message && (
+            <div
+              role="status"
+              aria-live="polite"
+              className={`fixed bottom-20 right-4 z-50 flex max-w-md items-center gap-3 rounded-xl border px-4 py-3 text-sm font-semibold shadow-elevated lg:bottom-5 lg:right-5 ${
+                /^(erro|não foi possível|falha)/i.test(message)
+                  ? 'border-status-danger-text/30 bg-status-danger-bg text-status-danger-text'
+                  : 'border-emerald-600 bg-emerald-600 text-white'
+              }`}
+            >
+              <span className="flex-1">{message}</span>
+              <button
+                type="button"
+                onClick={() => setMessage(null)}
+                aria-label="Fechar aviso"
+                className="rounded-md p-0.5 opacity-80 transition hover:opacity-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
+          {tab === 'dashboard' && isExecutive ? (
+            <div className="space-y-6">
+              {summary ? (
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+                  <div className="rounded-xl border border-line-subtle bg-surface p-4">
+                    <div className="flex items-center justify-between text-xs font-semibold text-ink-muted">
+                      <span>Receita Confirmada</span>
+                      <TrendingUp className="h-4 w-4 text-status-success-text" />
+                    </div>
+                    <p className="font-heading mt-1.5 text-2xl font-extrabold tabular-nums text-ink-primary sm:text-3xl">
+                      {formatBRL(summary.totalRevenueCents)}
+                    </p>
+                    <p className="mt-0.5 text-xs text-ink-muted">{summary.paidOrders} pedidos pagos</p>
+                  </div>
+
+                  <div className="rounded-xl border border-line-subtle bg-surface p-4">
+                    <div className="flex items-center justify-between text-xs font-semibold text-ink-muted">
+                      <span>Pedidos Totais</span>
+                      <Receipt className="h-4 w-4 text-ink-secondary" />
+                    </div>
+                    <p className="font-heading mt-1.5 text-2xl font-extrabold tabular-nums text-ink-primary sm:text-3xl">
+                      {summary.totalOrders}
+                    </p>
+                    <p className="mt-0.5 text-xs font-medium text-status-warning-text">
+                      {summary.pendingOrders} aguardando pagamento
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl border border-line-subtle bg-surface p-4">
+                    <div className="flex items-center justify-between text-xs font-semibold text-ink-muted">
+                      <span>Sócios Ativos</span>
+                      <Crown className="h-4 w-4 text-ink-secondary" />
+                    </div>
+                    <p className="font-heading mt-1.5 text-2xl font-extrabold tabular-nums text-ink-primary sm:text-3xl">
+                      {summary.activeMembersCount}
+                    </p>
+                    <p className="mt-0.5 text-xs text-ink-muted">Associações vigentes</p>
+                  </div>
+
+                  <div className="rounded-xl border border-line-subtle bg-surface p-4">
+                    <div className="flex items-center justify-between text-xs font-semibold text-ink-muted">
+                      <span>Estoque Baixo</span>
+                      <AlertTriangle className="h-4 w-4 text-accent-text" />
+                    </div>
+                    <p className="font-heading mt-1.5 text-2xl font-extrabold tabular-nums text-ink-primary sm:text-3xl">
+                      {summary.lowStockVariantsCount}
+                    </p>
+                    <p className="mt-0.5 text-xs text-ink-muted">Variações com ≤ 5 un.</p>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  {[0, 1, 2, 3].map((i) => (
+                    <div key={i} className="h-24 motion-safe:animate-pulse rounded-xl bg-subtle" />
+                  ))}
+                </div>
+              )}
+
+              <div>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+                  Acesso rápido aos setores
+                </h2>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {allAllowedItems
+                    .filter((i) => i.id !== 'dashboard')
+                    .map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => selectTab(item.id)}
+                          className="flex items-center justify-between rounded-xl border border-line-subtle bg-surface p-4 text-left transition hover:border-line-input hover:bg-subtle"
+                        >
+                          <div className="flex items-center gap-3">
+                            <Icon className="h-5 w-5 text-accent-text" />
+                            <span className="text-sm font-bold text-ink-primary">{item.label}</span>
+                          </div>
+                          {item.badge !== undefined && item.badge > 0 && (
+                            <span className="rounded-md bg-subtle px-2 py-0.5 text-xs font-bold tabular-nums text-ink-secondary">
+                              {item.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            </div>
+          ) : tab === 'finance' ? (
         <AdminFinanceTab onNotify={setMessage} />
       ) : tab === 'events' ? (
         <AdminEventsTab onNotify={setMessage} />
@@ -1898,7 +2165,40 @@ export function AdminPage() {
           </div>
         </div>
       )}
+        </main>
       </div>
+
+      {/* Dock inferior fixo no mobile (opaco, sem blur decorativo) */}
+      <nav
+        aria-label="Acesso rápido mobile"
+        className="fixed inset-x-0 bottom-0 z-30 flex items-center justify-around border-t border-line-subtle bg-surface px-2 py-1.5 lg:hidden"
+      >
+        {dockItems.map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => selectTab(item.id)}
+              className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-bold transition ${
+                active ? 'admin-dock-active' : 'text-ink-muted hover:text-ink-primary'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMobileMenuOpen(true)}
+          className="flex flex-1 flex-col items-center justify-center gap-0.5 rounded-lg py-1.5 text-[10px] font-bold text-ink-muted transition hover:text-ink-primary"
+        >
+          <Menu className="h-4 w-4" />
+          <span>Menu</span>
+        </button>
+      </nav>
     </div>
   );
 }

@@ -103,3 +103,177 @@
   background-color: var(--color-bg-inverse);
   background-image: linear-gradient(160deg, #091126 0%, #111c3a 100%);
 }
+
+/* =====================================================================
+   Painel da Diretoria — Tema Claro (padrão) e Tema Escuro de Alto Contraste
+   Superfícies 100% opacas, sem blur decorativo, contraste WCAG AA/AAA.
+   ===================================================================== */
+.admin-shell {
+  font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+}
+
+.admin-shell .admin-nav-active {
+  background-color: var(--color-accent-subtle);
+  color: var(--color-accent-text);
+  box-shadow: inset 3px 0 0 var(--color-accent-solid);
+}
+
+.admin-shell .admin-dock-active {
+  background-color: var(--color-accent-subtle);
+  color: var(--color-accent-text);
+}
+
+/* Tema Escuro: azul-marinho harmonizado com vermelho Metralha (alto contraste) */
+.admin-shell[data-theme='dark'] {
+  --color-bg-canvas: #0b1020;
+  --color-bg-surface: #141d35;
+  --color-bg-subtle: #1d2948;
+  --color-bg-inverse: #0e1529;
+  --color-bg-inverse-elevated: #1b2745;
+
+  --color-text-primary: #f4f7fb;
+  --color-text-secondary: #cfd8ea;
+  --color-text-muted: #9aa8c7;
+  --color-text-inverse: #f4f7fb;
+  --color-text-inverse-muted: #9aa8c7;
+
+  --color-border-subtle: #263456;
+  --color-border-input: #3b4c74;
+  --color-border-inverse: #263456;
+
+  --color-accent-solid: #c82333;
+  --color-accent-hover: #a61c26;
+  --color-accent-subtle: #341622;
+  --color-accent-text: #ff7885;
+
+  --color-gold-solid: #eab308;
+  --color-gold-hover: #facc15;
+  --color-gold-on-dark: #fde047;
+  --color-gold-subtle: #2f2614;
+
+  --color-status-success-bg: #102e2a;
+  --color-status-success-text: #6ee7b7;
+  --color-status-warning-bg: #2f2614;
+  --color-status-warning-text: #fcd34d;
+  --color-status-danger-bg: #341622;
+  --color-status-danger-text: #fca5a5;
+
+  color-scheme: dark;
+}
+
+.admin-shell[data-theme='dark'] .bg-white {
+  background-color: #141d35;
+}
+
+.admin-shell[data-theme='dark'] .bg-slate-50,
+.admin-shell[data-theme='dark'] .bg-slate-100 {
+  background-color: #1b2745;
+}
+
+.admin-shell[data-theme='dark'] .bg-amber-50 {
+  background-color: #2f2614;
+}
+
+.admin-shell[data-theme='dark'] .bg-emerald-50 {
+  background-color: #102e2a;
+}
+
+.admin-shell[data-theme='dark'] .bg-red-50 {
+  background-color: #341622;
+}
+
+.admin-shell[data-theme='dark'] .hover\:bg-slate-50:hover,
+.admin-shell[data-theme='dark'] .hover\:bg-slate-100:hover,
+.admin-shell[data-theme='dark'] .hover\:bg-subtle:hover {
+  background-color: #233258;
+}
+
+.admin-shell[data-theme='dark'] .border-slate-100,
+.admin-shell[data-theme='dark'] .border-slate-200 {
+  border-color: #263456;
+}
+
+.admin-shell[data-theme='dark'] .border-slate-300 {
+  border-color: #3b4c74;
+}
+
+.admin-shell[data-theme='dark'] .divide-slate-100 > :not([hidden]) ~ :not([hidden]),
+.admin-shell[data-theme='dark'] .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #263456;
+}
+
+.admin-shell[data-theme='dark'] .text-slate-400,
+.admin-shell[data-theme='dark'] .text-slate-500 {
+  color: #9aa8c7;
+}
+
+.admin-shell[data-theme='dark'] .text-slate-600,
+.admin-shell[data-theme='dark'] .text-slate-700,
+.admin-shell[data-theme='dark'] .text-slate-800,
+.admin-shell[data-theme='dark'] .text-slate-900 {
+  color: #e4ebf7;
+}
+
+.admin-shell[data-theme='dark'] .text-amber-700,
+.admin-shell[data-theme='dark'] .text-amber-800 {
+  color: #fcd34d;
+}
+
+.admin-shell[data-theme='dark'] .text-emerald-700,
+.admin-shell[data-theme='dark'] .text-emerald-800 {
+  color: #6ee7b7;
+}
+
+.admin-shell[data-theme='dark'] .text-red-700,
+.admin-shell[data-theme='dark'] .text-red-800 {
+  color: #fca5a5;
+}
+
+.admin-shell[data-theme='dark'] .border-amber-300 {
+  border-color: #66501a;
+}
+
+.admin-shell[data-theme='dark'] .border-emerald-300 {
+  border-color: #1f5e50;
+}
+
+.admin-shell[data-theme='dark'] .border-red-300 {
+  border-color: #702636;
+}
+
+.admin-shell[data-theme='dark'] input:not([type='checkbox']):not([type='radio']):not([type='file']),
+.admin-shell[data-theme='dark'] select,
+.admin-shell[data-theme='dark'] textarea {
+  background-color: #0d1426;
+  border-color: #3b4c74;
+  color: #f4f7fb;
+}
+
+.admin-shell[data-theme='dark'] input::placeholder,
+.admin-shell[data-theme='dark'] textarea::placeholder {
+  color: #7f90b5;
+}
+
+.admin-shell input:focus-visible,
+.admin-shell select:focus-visible,
+.admin-shell textarea:focus-visible {
+  border-color: var(--color-accent-solid);
+  outline: 2px solid var(--color-accent-solid);
+  outline-offset: 1px;
+}
+
+/* Mobile: evita zoom automático no iOS em inputs e garante alvo de toque */
+@media (max-width: 767px) {
+  .admin-shell input:not([type='checkbox']):not([type='radio']):not([type='file']),
+  .admin-shell select,
+  .admin-shell textarea {
+    font-size: 16px;
+    min-height: 40px;
+  }
+
+  .admin-shell button {
+    min-height: 36px;
+  }
+}

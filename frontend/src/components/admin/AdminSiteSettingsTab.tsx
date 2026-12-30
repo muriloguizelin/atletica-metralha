@@ -329,6 +329,24 @@ export function AdminSiteSettingsTab({ onNotify }: { onNotify: (msg: string) => 
               className={inputClass}
             />
           </div>
+          <div className="sm:col-span-2">
+            <label className={labelClass}>Chave Pix Oficial (exibida nos links de parcelamento)</label>
+            <input
+              placeholder="CNPJ, e-mail, telefone ou chave aleatória Pix"
+              value={form.pix_key || ''}
+              onChange={(e) => setField('pix_key', e.target.value)}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className={labelClass}>Favorecido Pix (Nome/Banco)</label>
+            <input
+              placeholder="Ex: A.A.A.P.H.K. Metralha — Banco Inter"
+              value={form.pix_recipient || ''}
+              onChange={(e) => setField('pix_recipient', e.target.value)}
+              className={inputClass}
+            />
+          </div>
           <div className="sm:col-span-3">
             <label className={labelClass}>Texto Institucional do Rodapé</label>
             <textarea

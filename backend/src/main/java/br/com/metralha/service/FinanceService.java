@@ -10,6 +10,7 @@ import br.com.metralha.domain.entity.User;
 import br.com.metralha.domain.enums.BoardPermission;
 import br.com.metralha.domain.enums.CashEntryType;
 import br.com.metralha.domain.enums.CostCenter;
+import br.com.metralha.domain.enums.InstallmentPlanSetupStatus;
 import br.com.metralha.domain.enums.InstallmentStatus;
 import br.com.metralha.domain.enums.PaymentMethod;
 import br.com.metralha.domain.enums.PosShiftStatus;
@@ -28,10 +29,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -174,20 +177,22 @@ public class FinanceService {
 
         InstallmentPlan plan = new InstallmentPlan();
         plan.setUser(student);
+        plan.setPayerName(student.getName());
+        plan.setPayerPhone(student.getPhone());
+        plan.setPublicToken(generatePublicToken());
+        plan.setSetupStatus(InstallmentPlanSetupStatus.ACTIVE);
         plan.setTitle(req.title().trim());
         plan.setDescription(trimOrNull(req.description()));
         plan.setTotalCents(req.totalCents());
         plan.setInstallmentsCount(req.installmentsCount());
         plan.setCreatedBy(creator);
 
-        int baseAmount = req.totalCents() / req.installmentsCount();
-        int remainder = req.totalCents() % req.installmentsCount();
-
+        List<Integer> amounts = splitAmountsCents(req.totalCents(), req.installmentsCount());
         for (int i = 1; i <= req.installmentsCount(); i++) {
             Installment inst = new Installment();
             inst.setPlan(plan);
             inst.setInstallmentNumber(i);
-            inst.setAmountCents(i == 1 ? baseAmount + remainder : baseAmount);
+            inst.setAmountCents(amounts.get(i - 1));
             inst.setPaidCents(0);
             inst.setDueDate(req.firstDueDate().plusMonths(i - 1L));
             inst.setStatus(InstallmentStatus.OPEN);
@@ -204,6 +209,147 @@ public class FinanceService {
                         + " (" + saved.getInstallmentsCount() + "x, total R$ " + formatCents(saved.getTotalCents()) + ")"
         );
         return toPlanResponse(saved);
+    }
+
+    @Transactional
+    public InstallmentPlanResponse createInstallmentLink(AuthenticatedUser actor, CreateInstallmentLinkRequest req) {
+        if (req.installmentsCount() < 1 || req.installmentsCount() > 24) {
+            throw new BusinessException("Quantidade de parcelas deve ser entre 1 e 24.", HttpStatus.BAD_REQUEST);
+        }
+        if (req.maxDueDate() != null && req.maxDueDate().isBefore(LocalDate.now())) {
+            throw new BusinessException("A data limite não pode ser anterior a hoje.", HttpStatus.BAD_REQUEST);
+        }
+        User creator = userRepository.findById(actor.id())
+                .orElseThrow(() -> new ResourceNotFoundException("Operador não encontrado."));
+
+        InstallmentPlan plan = new InstallmentPlan();
+        plan.setUser(null);
+        plan.setPublicToken(generatePublicToken());
+        plan.setSetupStatus(InstallmentPlanSetupStatus.PENDING_SETUP);
+        plan.setTitle(req.title().trim());
+        plan.setDescription(trimOrNull(req.description()));
+        plan.setTotalCents(req.totalCents());
+        plan.setInstallmentsCount(req.installmentsCount());
+        plan.setMaxDueDate(req.maxDueDate());
+        plan.setCreatedBy(creator);
+
+        InstallmentPlan saved = planRepository.save(plan);
+        auditLogService.record(
+                actor,
+                "INSTALLMENT_LINK_CREATED",
+                "InstallmentPlan",
+                String.valueOf(saved.getId()),
+                "Link de parcelamento \"" + saved.getTitle() + "\" (" + saved.getInstallmentsCount()
+                        + "x, total R$ " + formatCents(saved.getTotalCents()) + ")"
+        );
+        return toPlanResponse(saved);
+    }
+
+    @Transactional(readOnly = true)
+    public List<InstallmentPlanResponse> listAllInstallmentPlans() {
+        return planRepository.findAllWithUserAndInstallments().stream()
+                .map(this::toPlanResponse)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PublicInstallmentPlanResponse getPublicInstallmentPlan(String token) {
+        InstallmentPlan plan = planRepository.findByPublicTokenWithDetails(token)
+                .orElseThrow(() -> new ResourceNotFoundException("Link de parcelamento não encontrado."));
+        return toPublicPlanResponse(plan);
+    }
+
+    @Transactional
+    public PublicInstallmentPlanResponse completePublicInstallmentPlan(String token, CompleteInstallmentLinkRequest req) {
+        InstallmentPlan plan = planRepository.findByPublicTokenForUpdate(token)
+                .orElseThrow(() -> new ResourceNotFoundException("Link de parcelamento não encontrado."));
+
+        if (plan.getSetupStatus() != InstallmentPlanSetupStatus.PENDING_SETUP) {
+            throw new BusinessException("Este link de parcelamento já foi preenchido e confirmado.", HttpStatus.CONFLICT);
+        }
+
+        String payerName = req.payerName() != null ? req.payerName().trim() : "";
+        if (payerName.length() < 3) {
+            throw new BusinessException("Informe seu nome completo.", HttpStatus.BAD_REQUEST);
+        }
+
+        List<LocalDate> dates = req.dueDates();
+        if (dates == null || dates.size() != plan.getInstallmentsCount()) {
+            throw new BusinessException(
+                    "Informe exatamente " + plan.getInstallmentsCount() + " data(s) de vencimento.",
+                    HttpStatus.BAD_REQUEST
+            );
+        }
+
+        LocalDate today = LocalDate.now();
+        LocalDate maxDue = plan.getMaxDueDate();
+        LocalDate previous = null;
+        for (int i = 0; i < dates.size(); i++) {
+            LocalDate d = dates.get(i);
+            if (d == null) {
+                throw new BusinessException("Informe todas as datas das parcelas.", HttpStatus.BAD_REQUEST);
+            }
+            if (d.isBefore(today)) {
+                throw new BusinessException("A data da parcela " + (i + 1) + " não pode ser anterior a hoje.", HttpStatus.BAD_REQUEST);
+            }
+            if (maxDue != null && d.isAfter(maxDue)) {
+                throw new BusinessException("A data da parcela " + (i + 1) + " ultrapassa o prazo limite (" + maxDue + ").", HttpStatus.BAD_REQUEST);
+            }
+            if (previous != null && d.isBefore(previous)) {
+                throw new BusinessException("As datas das parcelas devem estar em ordem cronológica.", HttpStatus.BAD_REQUEST);
+            }
+            previous = d;
+        }
+
+        plan.setPayerName(payerName);
+        plan.setPayerPhone(trimOrNull(req.payerPhone()));
+        plan.setSetupStatus(InstallmentPlanSetupStatus.ACTIVE);
+
+        List<Integer> amounts = splitAmountsCents(plan.getTotalCents(), plan.getInstallmentsCount());
+        for (int i = 1; i <= plan.getInstallmentsCount(); i++) {
+            Installment inst = new Installment();
+            inst.setPlan(plan);
+            inst.setInstallmentNumber(i);
+            inst.setAmountCents(amounts.get(i - 1));
+            inst.setPaidCents(0);
+            inst.setDueDate(dates.get(i - 1));
+            inst.setStatus(InstallmentStatus.OPEN);
+            plan.getInstallments().add(inst);
+        }
+
+        InstallmentPlan saved = planRepository.save(plan);
+        return toPublicPlanResponse(saved);
+    }
+
+    @Transactional
+    public InstallmentItemResponse submitPublicReceipt(String token, Long installmentId, String receiptUrl) {
+        Installment inst = installmentRepository.findByIdWithPlanAndUser(installmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Parcela não encontrada."));
+        InstallmentPlan plan = inst.getPlan();
+        if (plan.getPublicToken() == null || !plan.getPublicToken().equals(token)) {
+            throw new BusinessException("Link inválido para esta parcela.", HttpStatus.FORBIDDEN);
+        }
+        if (plan.getSetupStatus() != InstallmentPlanSetupStatus.ACTIVE) {
+            throw new BusinessException("Confirme as datas do parcelamento antes de enviar comprovantes.", HttpStatus.BAD_REQUEST);
+        }
+        if (inst.getStatus() == InstallmentStatus.PAID) {
+            throw new BusinessException("Esta parcela já foi quitada.", HttpStatus.BAD_REQUEST);
+        }
+
+        inst.setReceiptUrl(receiptUrl);
+        inst.setReceiptSubmittedAt(Instant.now());
+        inst.setStatus(InstallmentStatus.SUBMITTED);
+        inst.setReviewNotes(null);
+        return toInstallmentItemResponse(installmentRepository.save(inst), LocalDate.now());
+    }
+
+    @Transactional(readOnly = true)
+    public boolean canAccessReceiptByPublicToken(String token, String filename) {
+        if (token == null || token.isBlank()) return false;
+        String url = "/api/finance/receipts/" + filename;
+        return installmentRepository.findByReceiptUrl(url)
+                .map(i -> token.equals(i.getPlan().getPublicToken()))
+                .orElse(false);
     }
 
     @Transactional(readOnly = true)
@@ -256,7 +402,7 @@ public class FinanceService {
     public InstallmentItemResponse submitReceipt(Long userId, Long installmentId, String receiptUrl) {
         Installment inst = installmentRepository.findByIdWithPlanAndUser(installmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Parcela não encontrada."));
-        if (!inst.getPlan().getUser().getId().equals(userId)) {
+        if (inst.getPlan().getUser() == null || !inst.getPlan().getUser().getId().equals(userId)) {
             throw new BusinessException("Você não pode enviar comprovante para parcela de outro aluno.", HttpStatus.FORBIDDEN);
         }
         if (inst.getStatus() == InstallmentStatus.PAID) {
@@ -297,7 +443,7 @@ public class FinanceService {
                     paidNow,
                     0,
                     "Parcela " + inst.getInstallmentNumber() + "/" + inst.getPlan().getInstallmentsCount()
-                            + " — " + inst.getPlan().getTitle() + " (" + inst.getPlan().getUser().getName() + ")",
+                            + " — " + inst.getPlan().getTitle() + " (" + inst.getPlan().resolvePayerName() + ")",
                     "PARC-" + inst.getId(),
                     null,
                     reviewer
@@ -308,7 +454,7 @@ public class FinanceService {
                     "RECEIPT_APPROVED",
                     "Installment",
                     String.valueOf(inst.getId()),
-                    "Comprovante Pix aprovado para " + inst.getPlan().getUser().getName()
+                    "Comprovante Pix aprovado para " + inst.getPlan().resolvePayerName()
                             + " (R$ " + formatCents(paidNow) + ") — " + inst.getPlan().getTitle()
             );
         } else {
@@ -318,7 +464,7 @@ public class FinanceService {
                     "RECEIPT_REJECTED",
                     "Installment",
                     String.valueOf(inst.getId()),
-                    "Comprovante Pix recusado para " + inst.getPlan().getUser().getName()
+                    "Comprovante Pix recusado para " + inst.getPlan().resolvePayerName()
                             + (req.notes() != null ? " — Motivo: " + req.notes() : "")
             );
         }
@@ -352,7 +498,7 @@ public class FinanceService {
                 pay,
                 0,
                 "Baixa manual Parcela " + inst.getInstallmentNumber() + "/" + inst.getPlan().getInstallmentsCount()
-                        + " — " + inst.getPlan().getTitle() + " (" + inst.getPlan().getUser().getName() + ")",
+                        + " — " + inst.getPlan().getTitle() + " (" + inst.getPlan().resolvePayerName() + ")",
                 "BAIXA-" + inst.getId(),
                 null,
                 operator
@@ -363,7 +509,7 @@ public class FinanceService {
                 "INSTALLMENT_MANUAL_PAYMENT",
                 "Installment",
                 String.valueOf(inst.getId()),
-                "Baixa manual de R$ " + formatCents(pay) + " (" + req.paymentMethod() + ") para " + inst.getPlan().getUser().getName()
+                "Baixa manual de R$ " + formatCents(pay) + " (" + req.paymentMethod() + ") para " + inst.getPlan().resolvePayerName()
         );
         return toInstallmentItemResponse(installmentRepository.save(inst), LocalDate.now());
     }
@@ -378,7 +524,7 @@ public class FinanceService {
         }
         String url = "/api/finance/receipts/" + filename;
         return installmentRepository.findByReceiptUrl(url)
-                .map(i -> i.getPlan().getUser().getId().equals(actor.id()))
+                .map(i -> i.getPlan().getUser() != null && i.getPlan().getUser().getId().equals(actor.id()))
                 .orElse(false);
     }
 
@@ -567,9 +713,13 @@ public class FinanceService {
         LocalDate today = LocalDate.now();
         return new InstallmentPlanResponse(
                 p.getId(),
-                p.getUser().getId(),
-                p.getUser().getName(),
-                p.getUser().getEmail(),
+                p.getUser() != null ? p.getUser().getId() : null,
+                p.resolvePayerName(),
+                p.resolvePayerEmail(),
+                p.resolvePayerPhone(),
+                p.getPublicToken(),
+                p.getSetupStatus(),
+                p.getMaxDueDate(),
                 p.getTitle(),
                 p.getDescription(),
                 p.getTotalCents(),
@@ -579,20 +729,54 @@ public class FinanceService {
         );
     }
 
+    private PublicInstallmentPlanResponse toPublicPlanResponse(InstallmentPlan p) {
+        LocalDate today = LocalDate.now();
+        return new PublicInstallmentPlanResponse(
+                p.getPublicToken(),
+                p.getSetupStatus(),
+                p.getTitle(),
+                p.getDescription(),
+                p.getTotalCents(),
+                p.getInstallmentsCount(),
+                p.getMaxDueDate(),
+                p.getSetupStatus() == InstallmentPlanSetupStatus.ACTIVE ? p.resolvePayerName() : null,
+                p.getSetupStatus() == InstallmentPlanSetupStatus.ACTIVE ? p.resolvePayerPhone() : null,
+                splitAmountsCents(p.getTotalCents(), p.getInstallmentsCount()),
+                p.getInstallments().stream().map(i -> toInstallmentItemResponse(i, today)).toList()
+        );
+    }
+
+    private List<Integer> splitAmountsCents(int totalCents, int count) {
+        int baseAmount = totalCents / count;
+        int remainder = totalCents % count;
+        List<Integer> list = new ArrayList<>(count);
+        for (int i = 1; i <= count; i++) {
+            list.add(i == 1 ? baseAmount + remainder : baseAmount);
+        }
+        return list;
+    }
+
+    private String generatePublicToken() {
+        byte[] bytes = new byte[24];
+        new SecureRandom().nextBytes(bytes);
+        return HexFormat.of().formatHex(bytes);
+    }
+
     private InstallmentItemResponse toInstallmentItemResponse(Installment i, LocalDate today) {
         int remaining = Math.max(0, i.getAmountCents() - i.getPaidCents());
         boolean overdue = i.getStatus() != InstallmentStatus.PAID && i.getDueDate().isBefore(today);
         long daysOverdue = overdue ? ChronoUnit.DAYS.between(i.getDueDate(), today) : 0;
+        InstallmentPlan plan = i.getPlan();
         return new InstallmentItemResponse(
                 i.getId(),
-                i.getPlan().getId(),
-                i.getPlan().getTitle(),
-                i.getPlan().getUser().getId(),
-                i.getPlan().getUser().getName(),
-                i.getPlan().getUser().getEmail(),
-                i.getPlan().getUser().getPhone(),
+                plan.getId(),
+                plan.getTitle(),
+                plan.getUser() != null ? plan.getUser().getId() : null,
+                plan.resolvePayerName(),
+                plan.resolvePayerEmail(),
+                plan.resolvePayerPhone(),
                 i.getInstallmentNumber(),
-                i.getPlan().getInstallmentsCount(),
+                plan.getInstallmentsCount(),
                 i.getAmountCents(),
                 i.getPaidCents(),
                 remaining,

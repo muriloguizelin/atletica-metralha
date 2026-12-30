@@ -36,6 +36,7 @@ export type CostCenter =
   | 'ADMINISTRATIVO';
 export type PaymentMethod = 'PIX' | 'CASH' | 'CARD_DEBIT' | 'CARD_CREDIT' | 'TRANSFER';
 export type InstallmentStatus = 'OPEN' | 'SUBMITTED' | 'PARTIAL' | 'PAID' | 'REJECTED';
+export type InstallmentPlanSetupStatus = 'PENDING_SETUP' | 'ACTIVE';
 export type PosShiftStatus = 'OPEN' | 'CLOSED';
 export type TicketStatus = 'ACTIVE' | 'CHECKED_IN' | 'CANCELLED';
 
@@ -312,9 +313,9 @@ export interface InstallmentItem {
   id: number;
   planId: number;
   planTitle: string;
-  userId: number;
+  userId: number | null;
   userName: string;
-  userEmail: string;
+  userEmail: string | null;
   userPhone: string | null;
   installmentNumber: number;
   totalInstallments: number;
@@ -334,14 +335,32 @@ export interface InstallmentItem {
 
 export interface InstallmentPlan {
   id: number;
-  userId: number;
+  userId: number | null;
   userName: string;
-  userEmail: string;
+  userEmail: string | null;
+  userPhone: string | null;
+  publicToken: string | null;
+  setupStatus: InstallmentPlanSetupStatus;
+  maxDueDate: string | null;
   title: string;
   description: string | null;
   totalCents: number;
   installmentsCount: number;
   createdAt: string;
+  installments: InstallmentItem[];
+}
+
+export interface PublicInstallmentPlan {
+  publicToken: string;
+  setupStatus: InstallmentPlanSetupStatus;
+  title: string;
+  description: string | null;
+  totalCents: number;
+  installmentsCount: number;
+  maxDueDate: string | null;
+  payerName: string | null;
+  payerPhone: string | null;
+  suggestedAmountsCents: number[];
   installments: InstallmentItem[];
 }
 
